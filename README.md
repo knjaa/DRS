@@ -1,0 +1,140 @@
+# DRS 2026/27 — Fishing Location & Catch Sharing Platform
+
+Project for *Distribuirani računarski sistemi 2026/2027*: a platform for sharing fishing
+locations, catch logs and fishing forecasts.
+
+| Component | Tech | Container |
+|---|---|---|
+| Client | React 18 + Vite, served by nginx | `client` |
+| Engine | Python Flask + Flask-SocketIO (gunicorn gthread) | `engine` |
+| Worker processes | RQ worker (same code as Engine) | `worker` |
+| Database | PostgreSQL 16 | `db` |
+| Cache | Redis 7 | `redis` |
+| Dev mail sink | Mailpit | `mailpit` |
+
+Architecture, data flows, decisions and the requirement → component map:
+**[docs/architecture.md](docs/architecture.md)**.
+
+## Status
+
+This branch is the **architecture bootstrap**. What runs today:
+
+- all six containers start with one command;
+- `GET /api/health` checks PostgreSQL, Redis and the number of running workers;
+- all database tables are created from the SQLAlchemy models;
+- `POST /api/system/ping` shows the Client → Engine → Redis queue → Worker → Socket.IO → Client
+  round trip (template for e-mail, PDF and scoring jobs);
+- unit-tested circuit breaker, weather client with stale-cache fallback and initial
+  favourability scoring.
+
+Feature endpoints and UI (auth, users, locations, catches, comments, forecast page, admin,
+PDF reports) are **pending** — see the status column in
+[docs/architecture.md §5](docs/architecture.md#5-requirement--component-map) and the order in §8.
+
+## Prerequisites
+
+- Docker Desktop (Compose v2)
+- For local development without Docker: Python 3.12+ and Node.js 20+
+- PowerShell (commands below; the bash equivalents are analogous)
+
+## Run everything with Docker
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Edit `.env`: set `POSTGRES_PASSWORD`, `SECRET_KEY` and `JWT_SECRET_KEY` (generate secrets with
+`python -c "import secrets; print(secrets.token_hex(32))"`). If a host port is already in use,
+change `DB_PORT`, `REDIS_PORT`, `ENGINE_PORT` or `CLIENT_PORT`.
+
+```powershell
+docker compose up -d --build
+```
+
+| URL | What |
+|---|---|
+| http://localhost:8080 | Client (nginx proxies `/api` and `/socket.io` to the Engine) |
+| http://localhost:5000/api/health | Engine directly |
+| http://localhost:8025 | Mailpit inbox (all e-mails sent in dev) |
+
+### Verify
+
+```powershell
+.\scripts\smoke.ps1
+```
+
+Expected last line: `SMOKE TEST PASSED`. In the browser, open http://localhost:8080 and click
+**Ping worker**: a `system:pong` event from the worker appears in the list.
+
+```powershell
+docker compose run --rm --no-deps engine pytest -q
+```
+
+Scale worker processes: `docker compose up -d --scale worker=3`. Stop: `docker compose down`
+(add `-v` to delete the database volume).
+
+## Local development (hot reload)
+
+Start only the infrastructure in Docker:
+
+```powershell
+docker compose up -d db redis mailpit
+```
+
+Engine (uses a virtual environment, as the spec requires). `wsgi.py` and `worker.py` load
+`engine/.env`, so copy the root `.env` there; its `DATABASE_URL` must match `POSTGRES_PASSWORD`
+and `DB_PORT`.
+
+```powershell
+cd engine
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+Copy-Item ..\.env .env
+python wsgi.py
+```
+
+Worker, in a second terminal (RQ needs `fork`, so on Windows run the worker in Docker instead:
+`docker compose up -d worker`; on Linux/macOS/WSL):
+
+```powershell
+cd engine; .\.venv\Scripts\Activate.ps1; python worker.py
+```
+
+Client, in a third terminal (Vite proxies `/api` and `/socket.io` to `http://localhost:5000`):
+
+```powershell
+cd client
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Unit tests: `cd engine; pytest -q`.
+
+## Running on several machines
+
+Engine containers are stateless; all shared state is in PostgreSQL and Redis, and Socket.IO
+events are fanned out through Redis. Example split:
+
+- **Machine A:** `docker compose up -d db redis mailpit` (ports 5432/6379 must be reachable).
+- **Machine B:** run `engine` and `worker` with `DATABASE_URL` / `REDIS_URL` pointing at machine A.
+- **Machine C:** run `client` with `ENGINE_UPSTREAM=<machine B IP>:5000` and add the client URL
+  to `CORS_ORIGINS`.
+
+## Directory map
+
+```
+client/              React + Vite SPA
+  src/api/           REST (http.js) and Socket.IO (socket.js) clients
+  nginx.conf.template  reverse proxy to the Engine (ENGINE_UPSTREAM)
+engine/              Flask Engine and worker (one image, two entry points)
+  app/api/           REST blueprints        app/models/   SQLAlchemy models
+  app/services/      cache keys/TTL, circuit breaker, weather, scoring, job queue
+  app/tasks/         jobs run by the worker  app/realtime.py  Socket.IO rooms/handlers
+  tests/             pytest unit tests
+  wsgi.py            Engine entry point      worker.py     Worker entry point
+docs/architecture.md architecture and requirement map
+scripts/smoke.ps1    end-to-end smoke test for a running stack
+docker-compose.yml   all components
+.env.example         configuration template (copy to .env, never commit .env)
+```
