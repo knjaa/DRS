@@ -75,15 +75,16 @@ Scale worker processes: `docker compose up -d --scale worker=3`. Stop: `docker c
 
 ## Local development (hot reload)
 
-Start only the infrastructure in Docker:
+Start only the infrastructure in Docker (if you ran the full stack before, first free port
+5000 with `docker compose stop engine client`):
 
 ```powershell
 docker compose up -d db redis mailpit
 ```
 
 Engine (uses a virtual environment, as the spec requires). `wsgi.py` and `worker.py` load
-`engine/.env`, so copy the root `.env` there; its `DATABASE_URL` must match `POSTGRES_PASSWORD`
-and `DB_PORT`.
+`engine/.env`, so copy the root `.env` there. In `engine/.env`, `DATABASE_URL` must match
+`POSTGRES_PASSWORD` and `DB_PORT` (e.g. change `localhost:5432` if you changed `DB_PORT`).
 
 ```powershell
 cd engine
@@ -101,7 +102,11 @@ Worker, in a second terminal (RQ needs `fork`, so on Windows run the worker in D
 cd engine; .\.venv\Scripts\Activate.ps1; python worker.py
 ```
 
-Client, in a third terminal (Vite proxies `/api` and `/socket.io` to `http://localhost:5000`):
+Client, in a third terminal (Vite proxies `/api` and `/socket.io` to `http://localhost:5000`).
+The dev server uses port 5173 and stops with an error if that port is busy. To use another
+port, set `$env:CLIENT_DEV_PORT = "5174"` before `npm run dev` **and** add
+`http://localhost:5174` to `CORS_ORIGINS` in `engine/.env` (then restart the Engine); otherwise
+the real-time Socket.IO connection is rejected with HTTP 400.
 
 ```powershell
 cd client

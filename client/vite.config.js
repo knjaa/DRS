@@ -9,7 +9,10 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: {
-      port: 5173,
+      // Fail instead of silently moving to another port: the Engine's CORS_ORIGINS must list
+      // this exact origin or Socket.IO connections are rejected.
+      port: Number(env.CLIENT_DEV_PORT || 5173),
+      strictPort: true,
       proxy: {
         '/api': engine,
         '/socket.io': { target: engine, ws: true },
