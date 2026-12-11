@@ -29,10 +29,21 @@ Hard boundaries:
   is enqueued to RQ and run by the worker; HTTP handlers return immediately.
 - Engine replicas are stateless: cross-request state lives in PostgreSQL or Redis only.
 - Every Redis key name and TTL is defined in `engine/app/services/cache.py`.
-- SQLAlchemy models in `engine/app/models/` are the single schema source (`db.create_all()` for
-  now, decision D11). Changing a model is a schema change: only when the task asks for it.
-- Configuration comes from environment variables (`engine/app/config.py`, `.env.example`).
-  Never hard-code or commit secrets or `.env` files.
+- SQLAlchemy models in `engine/app/models/` define the schema; Alembic revisions in
+  `engine/migrations/versions/` apply it (decision D11). Changing a model is a schema change:
+  only when the task asks for it, and always together with a reviewed revision
+  (`flask --app wsgi db migrate -m "..."`). Never call `db.create_all()` in application code,
+  never edit an already-merged revision, and never drop, reset or stamp a database without
+  verification (`flask --app wsgi schema diff`) and the user's explicit approval.
+- Configuration comes from environment variables through `engine/app/config.py`
+  (`load_config`, `APP_ENV` = development/testing/production, decision D16). Add new settings
+  there and to `.env.example`; validate anything security-relevant for production. Never
+  hard-code or commit secrets or `.env` files, and never log secret values or connection URLs.
+- Authorise from the database, never from JWT claims. Socket.IO connections are authenticated
+  in `app/services/auth.py`; code that logs a user out, deletes a user or changes a role must
+  call `realtime.disconnect_user_sockets(user_id)` after committing (docs/architecture.md §3.8).
+- `/api/system/*` is diagnostics only (D15): disabled by default in production. Do not build
+  product features on it.
 
 ## Commands
 
@@ -53,6 +64,9 @@ pip install -r requirements-dev.txt
 ruff check .          # config in engine/pyproject.toml
 ruff format --check .
 pytest -q
+flask --app wsgi schema upgrade             # apply migrations (needs DATABASE_URL)
+flask --app wsgi db migrate -m "<change>"   # new revision after a model change; review it
+flask --app wsgi schema diff                # database vs models; exit 1 on drift
 ```
 
 Full stack: `docker compose up -d --build`, then `./scripts/smoke.ps1` (PowerShell) must print
@@ -76,7 +90,9 @@ Full stack: `docker compose up -d --build`, then `./scripts/smoke.ps1` (PowerShe
 - Client tests: Vitest + React Testing Library (`src/**/*.test.{js,jsx}`), mocking at the
   `src/api/*` boundary. Query by role/label/text the user sees.
 - Engine tests: pytest in `engine/tests/`, using `fakeredis` and monkeypatched HTTP. Unit tests
-  must not require a running PostgreSQL, Redis or network.
+  must not require a running PostgreSQL, Redis or network; the `app`/`make_app` fixtures in
+  `tests/conftest.py` build an `APP_ENV=testing` Engine on in-memory SQLite (a test stand-in
+  only). PostgreSQL-specific behaviour is covered by the Docker Integration job.
 - Never skip, delete or weaken existing tests to get a green build.
 - Before reporting work as done, run the relevant commands above and report their real
   output. Do not claim a check passed unless you ran it.

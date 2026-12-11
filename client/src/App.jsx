@@ -10,7 +10,8 @@ export default function App() {
   const [events, setEvents] = useState([])
 
   useEffect(() => {
-    api('/health')
+    // A degraded Engine answers 503 with its full report; show it instead of an error.
+    api('/health', { acceptStatuses: [503] })
       .then(setHealth)
       .catch((e) => setHealth({ status: 'unreachable', error: e.message }))
 

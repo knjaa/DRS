@@ -74,6 +74,9 @@ flowchart LR
 | Failed-login counter | Engine | Redis `auth:fail:<email>` | TTL 15 min |
 | Login lockout | Engine | Redis `auth:lock:<email>` | TTL 15 min |
 | Revoked JWTs | Engine | Redis `jwt:blocklist:<jti>` | TTL = remaining token lifetime |
+| Socket.IO sessions per user (for forced re-authorisation) | Engine | Redis set `ws:user:<id>:sids` | TTL 24 h, refreshed on connect |
+| Diagnostics ping rate limit | Engine | Redis `ratelimit:system:ping` | fixed 60 s window |
+| Schema version | migrate step | PostgreSQL `alembic_version` | permanent |
 | Weather data per location | Engine | Redis `wx:<lat>:<lon>` (fresh, TTL 30 min) + `wx:last:<lat>:<lon>` (stale fallback, TTL 7 days) | see TTL |
 | Popular locations list | Engine | Redis `cache:locations:popular` | TTL 10 min + explicit invalidation |
 | Top authors list | Engine | Redis `cache:authors:top` | TTL 10 min + explicit invalidation |
@@ -92,9 +95,13 @@ item "Pokretanje na više računara").
 2. Engine checks `auth:lock:<email>`; if present → `429` with remaining TTL.
 3. Engine verifies password hash (werkzeug `scrypt`/`pbkdf2`). On failure: `INCR auth:fail:<email>`
    (set TTL 15 min on first increment); on the 3rd failure `SET auth:lock:<email> EX 900`.
-4. On success: delete the counter, return access JWT (`jti`, `sub`, `role`).
-5. Logout: `POST /api/auth/logout` stores `jwt:blocklist:<jti>` with TTL = `exp - now`;
-   the JWT `token_in_blocklist_loader` rejects revoked tokens on every request.
+4. On success: delete the counter, return access JWT (`jti`, `sub` = user id as a decimal
+   string). A `role` claim may be included for the UI, but the Engine never authorises from
+   it: roles are always read from the database (§3.8).
+5. Logout: `POST /api/auth/logout` calls `services.auth.revoke_token()` (stores
+   `jwt:blocklist:<jti>` with TTL = `exp - now`), then `realtime.disconnect_user_sockets()`.
+   The JWT `token_in_blocklist_loader` rejects revoked tokens on every request and fails closed
+   (rejects) if Redis cannot be checked.
 
 ### 3.2 Author role request (real-time + e-mail)
 1. Reader `POST /api/role-requests` → row in `role_requests` (status `pending`).
@@ -145,6 +152,62 @@ TTL on every key (no unbounded cache) **plus** explicit delete on writes:
 
 All key names and TTLs are centralised in `engine/app/services/cache.py`.
 
+### 3.8 Real-time authentication and re-authorisation (D17)
+
+1. The client connects with `auth: { token }` (or no token for public, anonymous events). The
+   `auth` callback runs on every (re)connect, so the current token is always sent.
+2. `realtime.on_connect` calls `services.auth.authenticate_token()`: signature/expiry, token
+   type must be `access`, explicit Redis blocklist check, strict `sub` parsing, the user must
+   still exist. Rooms come from the database: `user:<id>`, `admins` only if the *current*
+   `users.role` is admin, `location:<id>` for each followed location.
+3. Invalid, expired, revoked, refresh or orphaned tokens are refused with
+   `connect_error {"message": "unauthorized"}`. If Redis or PostgreSQL cannot be reached the
+   connection is refused too (`authentication unavailable`): authentication fails closed.
+4. Each authenticated sid is recorded in `ws:user:<id>:sids`. Rooms are fixed at connect time,
+   so every change to a user's authorisation must, **after its database commit**, call
+   `disconnect_user_sockets(user_id)`:
+
+   | Event (future endpoint) | Before the call | Effect after reconnect |
+   |---|---|---|
+   | Logout | `revoke_token(jti, exp)` | token refused; client becomes anonymous once it drops the token |
+   | Account deleted (R12) | row deleted | token refused (user no longer exists) |
+   | Role changed (R9) | `users.role` updated | rooms recomputed, e.g. `admins` gained or lost |
+
+   With the Redis message queue the disconnect reaches whichever Engine replica holds each
+   socket; the worker can trigger it too via `disconnect_user_sockets(uid, sio=emitter())`.
+   The client reconnects automatically after such a server-initiated disconnect
+   (`client/src/api/socket.js`) and calls `reconnectSocket()` after login/logout.
+
+### 3.9 Schema migrations (D11)
+
+- The schema is owned by Alembic revisions in `engine/migrations/versions/`, generated from the
+  SQLAlchemy models. The Engine and the worker never create or alter tables.
+- `flask --app wsgi schema upgrade` is the only start-up path that changes the schema. It takes
+  a PostgreSQL advisory lock (concurrent runs wait, then find the schema at head and do
+  nothing), refuses databases created by `db.create_all()`, and is safe to repeat.
+- Docker Compose runs it as the one-time `migrate` service; `engine` and `worker` depend on
+  it with `service_completed_successfully`, so a failed migration keeps them from starting.
+  `/api/health` reports `migrations: pending` (and `503`) if the Engine ever runs against a
+  database that is not at the head.
+- New revision after a model change: `flask --app wsgi db migrate -m "<what changed>"`, review
+  the generated file (enum types, constraints, data), commit it with the model change. CI
+  re-runs the migration and `flask --app wsgi schema diff` to catch model/migration drift.
+
+#### Adopting a database created by `db.create_all()`
+
+Databases from before D11 have the tables but no `alembic_version`; `schema upgrade` refuses
+them on purpose. Nothing is dropped, reset or stamped automatically. To adopt one:
+
+1. Back it up: `docker compose exec db pg_dump -U drs -d drs > backup.sql`.
+2. Verify it matches the initial revision exactly (tables, columns, types, indexes, foreign
+   keys, enum labels, named CHECK constraints):
+   `docker compose run --rm migrate flask --app wsgi schema diff`. Continue only if it prints
+   "Database schema matches the SQLAlchemy models." Any difference must be resolved by hand
+   first (or, for disposable development data only, start from an empty database).
+3. With the owner's explicit approval, record the baseline without running DDL:
+   `docker compose run --rm migrate flask --app wsgi db stamp 9afd918dc71e`.
+4. `docker compose up -d`; `/api/health` must show `migrations: ok`.
+
 ## 4. Failure handling
 
 | Failure | Behaviour |
@@ -152,7 +215,9 @@ All key names and TTLs are centralised in `engine/app/services/cache.py`.
 | Weather API slow/down | 5 s timeout, circuit breaker in Redis, stale cache fallback, page still works (3.4) |
 | Worker down | Jobs stay queued in Redis and run when a worker returns; forecast scoring falls back to inline computation |
 | Mail server down | RQ job fails and is retried (3 retries with back-off); user action already committed |
-| Redis down | `/api/health` reports `degraded`; login fails closed (lockout cannot be verified); cache reads are treated as misses |
+| Redis down | `/api/health` reports `degraded`; login fails closed (lockout cannot be verified); JWTs are rejected (blocklist cannot be checked); authenticated Socket.IO connections are refused; diagnostics pings return `503`; cache reads are treated as misses |
+| Migration fails | `migrate` exits non-zero; Compose does not start `engine`/`worker`; the transaction is rolled back (PostgreSQL DDL is transactional) |
+| Invalid configuration | Engine, worker and `migrate` stop at start-up with a `ConfigError` listing the variable names (never values) |
 | PostgreSQL down | `/api/health` reports `degraded`; data endpoints return `503` |
 | Engine replica down | Stateless — client reconnects (Socket.IO auto-reconnect) to any replica; events still reach it via Redis pub/sub |
 
@@ -162,15 +227,15 @@ All key names and TTLs are centralised in `engine/app/services/cache.py`.
 |---|---|---|---|---|---|
 | R1 | Client is React/Angular SPA (React → Vite) | Client | REST + WebSocket to Engine | — | scaffolded |
 | R2 | Engine is Flask, handles all REST, emits real-time events | Engine | REST, Socket.IO | — | scaffolded |
-| R3 | Relational DB (PostgreSQL/MySQL, not SQLite) via ORM | Database / Engine | SQLAlchemy | PostgreSQL | scaffolded (models) |
+| R3 | Relational DB (PostgreSQL/MySQL, not SQLite) via ORM | Database / Engine | SQLAlchemy + Alembic | PostgreSQL | models + initial migration done |
 | R4 | Redis as cache | Engine → Redis | redis-py | Redis | scaffolded (key registry) |
 | R5 | Login with email + password, JWT | Engine `api/auth` | REST | PostgreSQL, Redis | pending |
 | R6 | 3 failed logins → 15 min lockout (TTL key) | Engine `services/auth_guard` | — | Redis | pending (keys defined) |
-| R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | blocklist check wired; endpoint pending |
+| R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | blocklist enforced for REST and Socket.IO, `revoke_token` + socket re-authorisation done; endpoint pending |
 | R8 | Registration with full profile; default role *reader* | Engine `api/auth` | REST | PostgreSQL `users` | model done, endpoint pending |
 | R9 | Request author role; admin approves/rejects with reason | Engine `api/role_requests` | REST | PostgreSQL `role_requests` | model done, endpoint pending |
 | R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP | — | task done, trigger pending |
-| R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | room naming done, event pending |
+| R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | room membership from DB role done, event pending |
 | R12 | Admin lists/deletes users | Engine `api/users` | REST | PostgreSQL | pending |
 | R13 | Edit own profile + profile picture | Engine `api/users` | REST (multipart) | PostgreSQL + uploads | pending |
 | R14 | Authors create locations (all listed fields, lat/lon ranges) | Engine `api/locations` | REST | PostgreSQL `locations` | model done, endpoint pending |
@@ -189,7 +254,7 @@ All key names and TTLs are centralised in `engine/app/services/cache.py`.
 | R27 | Dockerise all components | `docker-compose.yml`, Dockerfiles | — | — | done |
 | R28 | Run across multiple machines | Stateless Engine + Redis message queue; configurable hosts via env | — | — | design ready; documented in README |
 | R29 | Client + server validation; hashed passwords | Client + Engine | — | — | pending |
-| R30 | Config in env vars; CORS limited to client URL | Engine `config.py` | — | `.env` | done |
+| R30 | Config in env vars; CORS limited to client URL | Engine `config.py` | — | `.env` | done; per-environment validation (`APP_ENV`, D16) |
 | R31 | Use a virtual environment | Engine | — | — | documented in README |
 | R32 | Optional cloud deployment (Render/Neon/Upstash/Cloudinary) | all | — | — | out of scope for bootstrap |
 
@@ -207,10 +272,13 @@ All key names and TTLs are centralised in `engine/app/services/cache.py`.
 | D8 | Circuit breaker implemented in-house (~60 lines), state in Redis | Small, explainable at the defense, shared across replicas |
 | D9 | **Open-Meteo** weather API | Free, no API key, has hourly pressure/wind |
 | D10 | **ReportLab** for PDF | Pure Python, no system dependencies |
-| D11 | `db.create_all()` on startup for now; Flask-Migrate later | Fastest working baseline; switch to migrations once the schema settles |
+| D11 | **Flask-Migrate / Alembic** migrations, applied by a one-time `migrate` step before Engine and worker start (replaces `db.create_all()`) | Versioned, reviewable schema changes; one migrator with an advisory lock instead of every replica racing to create tables; legacy databases are verified and stamped explicitly, never automatically (§3.9) |
 | D12 | nginx in the client container reverse-proxies `/api` and `/socket.io` to the Engine | Same-origin in Docker (no CORS issues); Engine host is configurable for multi-machine runs |
 | D13 | **Mailpit** as dev SMTP sink | E-mails required by spec are inspectable locally at http://localhost:8025 without real credentials |
 | D14 | Images stored on a Docker volume in dev | Simplest; Cloudinary noted for deployment |
+| D15 | `/api/system/*` diagnostics only when `SYSTEM_DIAGNOSTICS_ENABLED` (off by default in production), pings validated and rate-limited, job status limited to ping jobs | Keeps the round-trip demo and smoke test without exposing job results or an unbounded job queue in production |
+| D16 | `APP_ENV` = development / testing / production; production validates secrets, URLs and CORS at start-up and defaults when `APP_ENV` is unset | A forgotten variable stops the deployment instead of running with development fallbacks; Compose sets `development` explicitly |
+| D17 | Socket.IO authorisation from the database at connect time, plus forced reconnect (`disconnect_user_sockets`) on logout, deletion and role change | JWT claims can be stale or forged by a holder of an old token; one reconnect path re-authorises sockets on every replica (§3.8) |
 
 ## 7. Repository layout
 
@@ -220,14 +288,17 @@ engine/            Flask Engine + RQ worker (same image)
   app/
     api/           REST blueprints (one module per resource)
     models/        SQLAlchemy models (single source of schema)
-    services/      cache keys/TTL, circuit breaker, weather client, scoring
+    services/      cache keys/TTL, circuit breaker, weather client, scoring, auth, schema
     tasks/         RQ jobs executed by the worker process
-    realtime.py    Socket.IO handlers, room naming
+    realtime.py    Socket.IO handlers, room naming, forced re-authorisation
+    cli.py         `flask schema upgrade|diff`
+    config.py      per-environment configuration and validation
+  migrations/      Alembic environment and revisions (versions/)
   tests/           pytest unit tests
-  wsgi.py          Engine entry point (gunicorn / dev server)
+  wsgi.py          Engine entry point (gunicorn / dev server / flask CLI)
   worker.py        Worker entry point
 docs/              architecture (this file)
-scripts/           smoke test
+scripts/           smoke / integration test (REST, worker, Socket.IO through nginx)
 docker-compose.yml all components
 ```
 

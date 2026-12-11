@@ -7,7 +7,8 @@ setup and running the stack are in the [README](README.md).
 ## Prerequisites
 
 - Docker Desktop (Compose v2) for the full stack and the smoke test
-- Node.js 22 LTS (20.19+ also works) for `client/`
+- Node.js 22 (22.13 or newer 22.x; `client/.nvmrc` and `engines` in `client/package.json`) for
+  `client/`. Other major versions are not supported and make npm print an EBADENGINE warning.
 - Python 3.12 for `engine/` (CI and the Docker image use 3.12; match it locally)
 - PowerShell (Windows) or any POSIX shell; commands below work in both unless noted
 
@@ -58,6 +59,21 @@ docker compose build engine
 docker compose run --rm --no-deps engine sh -c "ruff check --no-cache . && ruff format --no-cache --check . && pytest -q -p no:cacheprovider"
 ```
 
+### Database migrations (`engine/`)
+
+The schema lives in Alembic revisions under `engine/migrations/versions/` (decision D11).
+
+```powershell
+flask --app wsgi schema upgrade              # apply all migrations; safe to repeat
+flask --app wsgi db migrate -m "add X to Y"  # after changing a model: generate a revision
+flask --app wsgi schema diff                 # compare the database with the models
+```
+
+Always read a generated revision before committing it (enum types, constraints, data
+migrations) and commit it in the same PR as the model change. Never edit a revision that is
+already on `main`; add a new one. Databases created before migrations existed are adopted by
+the documented, explicit procedure in docs/architecture.md §3.9, never automatically.
+
 ### Full stack
 
 ```powershell
@@ -67,8 +83,9 @@ docker compose up -d --build
 docker compose down
 ```
 
-Run it whenever you touch Docker files, `docker-compose.yml`, Engine start-up, the queue or
-Socket.IO wiring.
+The `migrate` service applies migrations before `engine` and `worker` start. Run the smoke
+test whenever you touch Docker files, `docker-compose.yml`, migrations, Engine start-up, the
+queue or Socket.IO wiring.
 
 ## Code standards
 

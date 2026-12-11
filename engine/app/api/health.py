@@ -4,6 +4,7 @@ from rq import Worker
 from sqlalchemy import text
 
 from ..extensions import db, get_redis
+from ..services.schema import schema_status
 
 bp = Blueprint("health", __name__)
 
@@ -17,6 +18,11 @@ def health():
     except Exception as exc:
         checks["database"] = f"error: {exc.__class__.__name__}"
     try:
+        # "pending" means the Engine runs against a database that is not at the migration head.
+        checks["migrations"] = schema_status()
+    except Exception as exc:
+        checks["migrations"] = f"error: {exc.__class__.__name__}"
+    try:
         get_redis().ping()
         checks["redis"] = "ok"
     except Exception as exc:
@@ -27,6 +33,6 @@ def health():
     except Exception:
         checks["workers"] = 0
 
-    healthy = checks["database"] == "ok" and checks["redis"] == "ok"
+    healthy = all(checks[name] == "ok" for name in ("database", "migrations", "redis"))
     body = {"status": "ok" if healthy else "degraded", "checks": checks}
     return jsonify(body), 200 if healthy else 503

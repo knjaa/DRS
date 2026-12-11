@@ -12,7 +12,7 @@ from rq import Worker  # noqa: E402
 
 from app import create_app  # noqa: E402
 
-app = create_app(create_schema=False)
+app = create_app()
 
 if __name__ == "__main__":
     with app.app_context():

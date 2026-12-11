@@ -8,4 +8,6 @@ def register_blueprints(app: Flask) -> None:
     from .system import bp as system_bp
 
     app.register_blueprint(health_bp, url_prefix="/api")
-    app.register_blueprint(system_bp, url_prefix="/api/system")
+    # Diagnostics are not part of the product API: off by default in production (D15).
+    if app.config["SYSTEM_DIAGNOSTICS_ENABLED"]:
+        app.register_blueprint(system_bp, url_prefix="/api/system")

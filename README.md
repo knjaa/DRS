@@ -20,8 +20,12 @@ Architecture, data flows, decisions and the requirement → component map:
 This branch is the **architecture bootstrap**. What runs today:
 
 - all six containers start with one command;
-- `GET /api/health` checks PostgreSQL, Redis and the number of running workers;
-- all database tables are created from the SQLAlchemy models;
+- `GET /api/health` checks PostgreSQL, the migration state, Redis and the number of running
+  workers;
+- the schema is created by Alembic migrations, applied by a one-time `migrate` step before the
+  Engine and worker start;
+- Socket.IO connections are authenticated against the JWT blocklist and the current database
+  role (anonymous connections stay allowed for public events);
 - `POST /api/system/ping` shows the Client → Engine → Redis queue → Worker → Socket.IO → Client
   round trip (template for e-mail, PDF and scoring jobs);
 - unit-tested circuit breaker, weather client with stale-cache fallback and initial
@@ -34,7 +38,7 @@ PDF reports) are **pending** — see the status column in
 ## Prerequisites
 
 - Docker Desktop (Compose v2)
-- For local development without Docker: Python 3.12 and Node.js 22 (20.19+ also works)
+- For local development without Docker: Python 3.12 and Node.js 22 (22.13 or newer 22.x; see `client/.nvmrc`)
 - PowerShell (commands below; the bash equivalents are analogous)
 
 ## Run everything with Docker
@@ -44,12 +48,19 @@ Copy-Item .env.example .env
 ```
 
 Edit `.env`: set `POSTGRES_PASSWORD`, `SECRET_KEY` and `JWT_SECRET_KEY` (generate secrets with
-`python -c "import secrets; print(secrets.token_hex(32))"`). If a host port is already in use,
-change `DB_PORT`, `REDIS_PORT`, `ENGINE_PORT` or `CLIENT_PORT`.
+`python -c "import secrets; print(secrets.token_hex(32))"`). Keep `APP_ENV=development` for local
+work; `APP_ENV=production` enforces real secrets, a PostgreSQL URL and https CORS origins, and is
+also what the Engine assumes when `APP_ENV` is missing. If a host port is already in use,
+change `DB_PORT`, `REDIS_PORT`, `ENGINE_PORT`, `CLIENT_PORT` or `MAILPIT_PORT`.
 
 ```powershell
 docker compose up -d --build
 ```
+
+The `migrate` service applies database migrations first; `engine` and `worker` start only if
+it succeeds. A database created by an older version of this stack (before migrations) is
+refused rather than modified: see
+[docs/architecture.md §3.9](docs/architecture.md#39-schema-migrations-d11).
 
 | URL | What |
 |---|---|
@@ -63,7 +74,11 @@ docker compose up -d --build
 .\scripts\smoke.ps1
 ```
 
-Expected last line: `SMOKE TEST PASSED`. In the browser, open http://localhost:8080 and click
+It checks health (database, migrations, Redis, worker), a real Socket.IO connection through
+nginx (`system:hello`, refusal of an invalid token), the REST → worker job round trip and the
+worker → Redis → Socket.IO `system:pong` event. Expected last line: `SMOKE TEST PASSED`
+(use `-BaseUrl http://localhost:<CLIENT_PORT>` if you changed the port). In the browser, open
+http://localhost:8080 and click
 **Ping worker**: a `system:pong` event from the worker appears in the list.
 
 ```powershell
@@ -92,8 +107,12 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 Copy-Item ..\.env .env
+flask --app wsgi schema upgrade   # create/upgrade the schema (safe to repeat)
 python wsgi.py
 ```
+
+`engine/.env` must contain `APP_ENV=development` (an `.env` copied from an older
+`.env.example` lacks it, and the Engine then refuses to start with production checks).
 
 Worker, in a second terminal (RQ needs `fork`, so on Windows run the worker in Docker instead:
 `docker compose up -d worker`; on Linux/macOS/WSL):

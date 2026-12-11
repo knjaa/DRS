@@ -50,7 +50,7 @@ describe('App (bootstrap page)', () => {
 
     expect(screen.getByTestId('health')).toHaveTextContent('loading…')
     await waitFor(() => expect(screen.getByTestId('health')).toHaveTextContent('"status": "ok"'))
-    expect(api).toHaveBeenCalledWith('/health')
+    expect(api).toHaveBeenCalledWith('/health', { acceptStatuses: [503] })
   })
 
   it('reports the Engine as unreachable when the health request fails', async () => {
