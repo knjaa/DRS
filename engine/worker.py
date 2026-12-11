@@ -2,6 +2,7 @@
 
 Run:  python worker.py          (scale with: docker compose up --scale worker=3)
 """
+
 from dotenv import load_dotenv
 
 load_dotenv()

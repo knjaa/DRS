@@ -1,6 +1,8 @@
 """Configuration loaded from environment variables (never hard-code secrets)."""
+
 import os
 from datetime import timedelta
+from typing import ClassVar
 
 
 def _env(name: str, default: str | None = None) -> str:
@@ -18,12 +20,14 @@ class Config:
     SQLALCHEMY_DATABASE_URI = _env(
         "DATABASE_URL", "postgresql+psycopg://drs:drs@localhost:5432/drs"
     )
-    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    SQLALCHEMY_ENGINE_OPTIONS: ClassVar[dict] = {"pool_pre_ping": True}
 
     REDIS_URL = _env("REDIS_URL", "redis://localhost:6379/0")
 
     # Comma-separated list; CORS is limited to the client URL(s) per spec.
-    CORS_ORIGINS = [o.strip() for o in _env("CORS_ORIGINS", "http://localhost:5173").split(",")]
+    CORS_ORIGINS: ClassVar[list[str]] = [
+        o.strip() for o in _env("CORS_ORIGINS", "http://localhost:5173").split(",")
+    ]
 
     WEATHER_API_URL = _env("WEATHER_API_URL", "https://api.open-meteo.com/v1/forecast")
     WEATHER_TIMEOUT_SECONDS = float(_env("WEATHER_TIMEOUT_SECONDS", "5"))

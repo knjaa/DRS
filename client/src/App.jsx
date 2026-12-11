@@ -10,10 +10,14 @@ export default function App() {
   const [events, setEvents] = useState([])
 
   useEffect(() => {
-    api('/health').then(setHealth).catch((e) => setHealth({ status: 'unreachable', error: e.message }))
+    api('/health')
+      .then(setHealth)
+      .catch((e) => setHealth({ status: 'unreachable', error: e.message }))
 
     const log = (name) => (payload) =>
-      setEvents((prev) => [{ name, payload, at: new Date().toLocaleTimeString() }, ...prev].slice(0, 20))
+      setEvents((prev) =>
+        [{ name, payload, at: new Date().toLocaleTimeString() }, ...prev].slice(0, 20),
+      )
     const onHello = (payload) => {
       setSid(payload.sid)
       log('system:hello')(payload)
@@ -31,13 +35,25 @@ export default function App() {
 
   const ping = async () => {
     const res = await api('/system/ping', { method: 'POST', body: { sid } })
-    setEvents((prev) => [{ name: 'POST /api/system/ping', payload: res, at: new Date().toLocaleTimeString() }, ...prev])
+    setEvents((prev) => [
+      { name: 'POST /api/system/ping', payload: res, at: new Date().toLocaleTimeString() },
+      ...prev,
+    ])
   }
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 760, margin: '2rem auto', padding: '0 1rem' }}>
+    <main
+      style={{
+        fontFamily: 'system-ui, sans-serif',
+        maxWidth: 760,
+        margin: '2rem auto',
+        padding: '0 1rem',
+      }}
+    >
       <h1>DRS Fishing Platform</h1>
-      <p>Architecture bootstrap. Feature pages are pending — see <code>docs/architecture.md</code>.</p>
+      <p>
+        Architecture bootstrap. Feature pages are pending — see <code>docs/architecture.md</code>.
+      </p>
 
       <h2>Engine health</h2>
       <pre data-testid="health">{health ? JSON.stringify(health, null, 2) : 'loading…'}</pre>

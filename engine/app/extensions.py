@@ -1,4 +1,5 @@
 """Shared extension singletons, initialised in create_app()."""
+
 import redis
 from flask_jwt_extended import JWTManager
 from flask_socketio import SocketIO

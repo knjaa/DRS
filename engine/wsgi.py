@@ -3,6 +3,7 @@
 Production (Docker):  gunicorn -k gthread -w 1 --threads 50 -b 0.0.0.0:5000 wsgi:app
 Development:          python wsgi.py
 """
+
 import os
 
 from dotenv import load_dotenv

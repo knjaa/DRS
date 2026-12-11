@@ -3,6 +3,7 @@
 Returned envelope (always; never raises because the weather API is down):
     {"available": bool, "stale": bool, "note": str | None, "days": [DayWeather as dict]}
 """
+
 import json
 from dataclasses import asdict
 from statistics import mean
@@ -35,7 +36,7 @@ def _request(api_url: str, lat: float, lon: float, timeout: float) -> dict:
 def to_days(raw: dict) -> list[DayWeather]:
     daily, hourly = raw["daily"], raw["hourly"]
     pressures: dict[str, list[float]] = {}
-    for ts, p in zip(hourly["time"], hourly["pressure_msl"]):
+    for ts, p in zip(hourly["time"], hourly["pressure_msl"], strict=False):
         if p is not None:
             pressures.setdefault(ts[:10], []).append(p)
     days, prev = [], None
@@ -77,7 +78,9 @@ def get_forecast(r: redis.Redis, api_url: str, lat: float, lon: float, timeout: 
             return {
                 "available": True,
                 "stale": True,
-                "note": "Weather service unavailable - showing last known data, it may be outdated.",
+                "note": (
+                    "Weather service unavailable - showing last known data, it may be outdated."
+                ),
                 "days": json.loads(last),
             }
         return {

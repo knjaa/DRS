@@ -25,7 +25,8 @@ def test_fetch_caches_and_falls_back_to_stale(monkeypatch):
     r = fakeredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(weather, "_request", lambda *a: raw_response())
     ok = weather.get_forecast(r, "http://x", 45.0, 20.0)
-    assert ok["available"] and not ok["stale"]
+    assert ok["available"]
+    assert not ok["stale"]
     assert ok["days"][1]["pressure_change"] == 5.0
 
     # Fresh entry expires, API goes down -> last known data is served as stale.
@@ -36,7 +37,9 @@ def test_fetch_caches_and_falls_back_to_stale(monkeypatch):
 
     monkeypatch.setattr(weather, "_request", down)
     stale = weather.get_forecast(r, "http://x", 45.0, 20.0)
-    assert stale["available"] and stale["stale"] and stale["note"]
+    assert stale["available"]
+    assert stale["stale"]
+    assert stale["note"]
 
 
 def test_unavailable_without_cache(monkeypatch):

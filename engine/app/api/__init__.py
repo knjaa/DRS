@@ -1,4 +1,5 @@
 """REST API blueprints. Add one module per resource (auth, users, locations, catches, ...)."""
+
 from flask import Flask
 
 

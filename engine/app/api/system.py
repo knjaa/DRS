@@ -2,6 +2,7 @@
 
 Template for every feature that offloads work to the worker (e-mail, PDF, scoring).
 """
+
 import uuid
 
 from flask import Blueprint, jsonify, request

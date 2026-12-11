@@ -4,6 +4,7 @@ Enqueue from the Engine, e.g.:
     get_queue().enqueue("app.tasks.email.send_email", to, subject, body,
                         retry=Retry(max=3, interval=[10, 30, 60]))
 """
+
 import smtplib
 from email.message import EmailMessage
 

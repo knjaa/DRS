@@ -1,4 +1,5 @@
 """Engine application factory."""
+
 from flask import Flask
 from flask_cors import CORS
 
@@ -27,8 +28,10 @@ def create_app(config_object: type = Config, *, create_schema: bool = True) -> F
 
         return get_redis().exists(keys.jwt_blocklist(payload["jti"])) == 1
 
-    from . import models  # noqa: F401  (register tables)
-    from . import realtime  # noqa: F401  (register socket handlers)
+    from . import (
+        models,  # noqa: F401  (register tables)
+        realtime,  # noqa: F401  (register socket handlers)
+    )
     from .api import register_blueprints
 
     register_blueprints(app)
