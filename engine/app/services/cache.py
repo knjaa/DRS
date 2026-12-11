@@ -3,8 +3,11 @@
 Every Redis key the Engine uses is defined here so TTLs and invalidation are explained in one
 place (see docs/architecture.md section 2 and 3.7).
 """
+
+import contextlib
 import json
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import redis
 
@@ -52,10 +55,8 @@ def get_or_set_json(r: redis.Redis, key: str, ttl: int, producer: Callable[[], A
     except redis.RedisError:
         return producer()
     value = producer()
-    try:
+    with contextlib.suppress(redis.RedisError):
         r.set(key, json.dumps(value, default=str), ex=ttl)
-    except redis.RedisError:
-        pass
     return value
 
 

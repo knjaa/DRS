@@ -4,6 +4,7 @@ Jobs run inside the Flask app context created by worker.py, so they may use `db`
 `current_app.config`. To push real-time events they use `emitter()`, which publishes to the
 Redis message queue that every Engine replica listens on.
 """
+
 from functools import lru_cache
 
 from flask import current_app

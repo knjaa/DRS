@@ -34,7 +34,7 @@ PDF reports) are **pending** — see the status column in
 ## Prerequisites
 
 - Docker Desktop (Compose v2)
-- For local development without Docker: Python 3.12+ and Node.js 20+
+- For local development without Docker: Python 3.12 and Node.js 22 (20.19+ also works)
 - PowerShell (commands below; the bash equivalents are analogous)
 
 ## Run everything with Docker
@@ -114,7 +114,12 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. Unit tests: `cd engine; pytest -q`.
+Open http://localhost:5173.
+
+## Code quality and tests
+
+Lint, format and test commands for `client/` and `engine/` (the same ones CI runs), plus branch
+and commit conventions, are in **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
 ## Running on several machines
 

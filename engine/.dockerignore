@@ -3,4 +3,12 @@ venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+# Secrets and local runtime data must never be baked into the image.
 .env
+.env.*
+uploads/
+reports/

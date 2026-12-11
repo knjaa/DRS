@@ -46,7 +46,9 @@ class Rating(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    location_id = db.Column(db.ForeignKey("locations.id", ondelete="CASCADE"), nullable=False, index=True)
+    location_id = db.Column(
+        db.ForeignKey("locations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     value = db.Column(db.SmallInteger, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 
@@ -72,7 +74,9 @@ class Comment(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    location_id = db.Column(db.ForeignKey("locations.id", ondelete="CASCADE"), nullable=False, index=True)
+    location_id = db.Column(
+        db.ForeignKey("locations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     title = db.Column(db.String(200), nullable=False)
     text = db.Column(db.Text, nullable=False)
     image_url = db.Column(db.String(500))
@@ -88,7 +92,9 @@ class Catch(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    location_id = db.Column(db.ForeignKey("locations.id", ondelete="CASCADE"), nullable=False, index=True)
+    location_id = db.Column(
+        db.ForeignKey("locations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     species = db.Column(db.String(120), nullable=False, index=True)
     weight_kg = db.Column(db.Numeric(6, 3), nullable=False)
     length_cm = db.Column(db.Numeric(6, 1), nullable=False)

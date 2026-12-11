@@ -5,6 +5,7 @@ Rooms:
     user:<id>         - private per-user notifications
     location:<id>     - followers of a location; receive `catch:new`
 """
+
 from flask import request
 from flask_jwt_extended import decode_token
 from flask_socketio import emit, join_room

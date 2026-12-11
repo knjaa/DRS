@@ -18,5 +18,13 @@ export default defineConfig(({ mode }) => {
         '/socket.io': { target: engine, ws: true },
       },
     },
+    // Vitest reads this block; `vite build` and `vite` ignore it.
+    test: {
+      environment: 'jsdom',
+      setupFiles: ['./src/test/setup.js'],
+      include: ['src/**/*.test.{js,jsx}'],
+      restoreMocks: true,
+      unstubGlobals: true,
+    },
   }
 })

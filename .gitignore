@@ -1,25 +1,62 @@
-# Python
+# --- Secrets and local configuration -------------------------------------------------------
+# Real values live only in local .env files; .env.example is the committed, sanitised template.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Python ----------------------------------------------------------------------------------
 __pycache__/
 *.py[cod]
 .venv/
 venv/
-.pytest_cache/
+*.egg-info/
 
-# Node
+# --- Node / client ---------------------------------------------------------------------------
 node_modules/
 dist/
+.eslintcache
 
-# Local configuration and secrets
-.env
-.env.*
-!.env.example
+# --- Tool caches -----------------------------------------------------------------------------
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
-# Runtime data
+# --- Test reports and coverage ---------------------------------------------------------------
+coverage/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+junit*.xml
+
+# --- Logs and temporary files ----------------------------------------------------------------
+*.log
+*.tmp
+*.swp
+*~
+
+# --- Local databases and runtime data ---------------------------------------------------------
+# PostgreSQL and Redis data live in Docker volumes; these catch stray local files.
+*.sqlite
+*.sqlite3
+dump.rdb
+# Uploaded images and generated PDF reports when the Engine runs outside Docker.
 engine/uploads/
 engine/reports/
 
-# OS / editors
-.DS_Store
-Thumbs.db
+# --- Deployment tooling ----------------------------------------------------------------------
+# Vercel CLI project link (machine-specific; created by `vercel link`).
+.vercel/
+
+# --- Editors, OS and personal agent settings -------------------------------------------------
 .vscode/
 .idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+desktop.ini
+# Personal Claude Code settings; shared .claude/settings.json and CLAUDE.md stay committed.
+.claude/settings.local.json
+CLAUDE.local.md

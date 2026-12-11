@@ -1,0 +1,33 @@
+# Tool configuration for the Engine. Dependencies stay in requirements*.txt; pytest keeps using
+# pytest.ini.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+  "E",   # pycodestyle errors
+  "W",   # pycodestyle warnings
+  "F",   # pyflakes
+  "I",   # isort (import order)
+  "B",   # flake8-bugbear (likely bugs)
+  "UP",  # pyupgrade (modern syntax for py312)
+  "N",   # pep8-naming
+  "SIM", # flake8-simplify
+  "C4",  # flake8-comprehensions
+  "PT",  # flake8-pytest-style
+  "RUF", # Ruff-specific rules
+]
+ignore = [
+  # `class X(str, Enum)` -> `StrEnum` is not a pure refactor: it changes str()/format() of
+  # members ("Role.READER" -> "reader"). The affected enums back DB columns and API values, so
+  # switching is a deliberate behaviour change for a feature PR, not a lint fix.
+  "UP042",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.format]
+line-ending = "lf"  # matches .gitattributes, so Windows checkouts format identically to CI

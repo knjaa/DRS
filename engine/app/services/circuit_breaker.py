@@ -5,9 +5,11 @@ OPEN      -> after `failure_threshold` failures; calls are rejected for `reset_t
 HALF_OPEN -> after the timeout exactly one trial call is allowed; success closes the breaker,
              failure re-opens it.
 """
+
 import time
+from collections.abc import Callable
 from enum import Enum
-from typing import Any, Callable
+from typing import Any
 
 import redis
 

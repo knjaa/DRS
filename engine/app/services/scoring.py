@@ -14,6 +14,7 @@ Initial formula (the team should tune and defend it):
 
 Categories: 0-39 unfavourable, 40-69 moderate, 70-100 favourable.
 """
+
 from dataclasses import dataclass
 
 WEIGHTS = {"pressure": 35, "wind": 25, "temperature": 25, "rain": 15}
