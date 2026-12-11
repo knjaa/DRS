@@ -1,47 +1,61 @@
 """Engine application factory."""
 
+import logging
+from collections.abc import Mapping
+from typing import Any
+
+import redis
 from flask import Flask
 from flask_cors import CORS
 
-from .config import Config
-from .extensions import db, get_redis, init_redis, jwt, socketio
+from .config import load_config
+from .extensions import db, get_redis, init_redis, jwt, migrate, socketio
+
+log = logging.getLogger(__name__)
 
 
-def create_app(config_object: type = Config, *, create_schema: bool = True) -> Flask:
+def create_app(
+    config: Mapping[str, Any] | None = None, *, redis_client: redis.Redis | None = None
+) -> Flask:
+    """Build the Engine. `config` defaults to `load_config()` (environment variables).
+
+    The schema is never created here: migrations run as a separate one-time step
+    (`flask --app wsgi schema upgrade`, the `migrate` service in Docker Compose; decision D11).
+    """
+    settings = load_config() if config is None else dict(config)
     app = Flask(__name__)
-    app.config.from_object(config_object)
+    app.config.from_mapping(settings)
+
+    from .services.schema import MIGRATIONS_DIR
 
     CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
     db.init_app(app)
+    migrate.init_app(app, db, directory=str(MIGRATIONS_DIR))
     jwt.init_app(app)
-    init_redis(app.config["REDIS_URL"])
-    # Redis message queue lets the worker and other Engine replicas emit to our clients (D6).
+    init_redis(app.config["REDIS_URL"], client=redis_client)
     socketio.init_app(
         app,
-        message_queue=app.config["REDIS_URL"],
+        message_queue=app.config["SOCKETIO_MESSAGE_QUEUE"],
         cors_allowed_origins=app.config["CORS_ORIGINS"],
     )
 
     @jwt.token_in_blocklist_loader
     def _token_revoked(_header, payload) -> bool:
-        from .services.cache import keys
+        from .services.auth import is_token_revoked
 
-        return get_redis().exists(keys.jwt_blocklist(payload["jti"])) == 1
+        try:
+            return is_token_revoked(get_redis(), payload["jti"])
+        except redis.RedisError:
+            log.warning("JWT blocklist unavailable; rejecting token (fail closed)")
+            return True
 
     from . import (
         models,  # noqa: F401  (register tables)
         realtime,  # noqa: F401  (register socket handlers)
     )
     from .api import register_blueprints
+    from .cli import register_cli
 
     register_blueprints(app)
-
-    if create_schema:
-        with app.app_context():
-            # D11: create tables on startup until Flask-Migrate is introduced.
-            try:
-                db.create_all()
-            except Exception as exc:  # DB not reachable yet: /api/health will report it
-                app.logger.warning("create_all skipped: %s", exc)
-
+    register_cli(app)
     return app

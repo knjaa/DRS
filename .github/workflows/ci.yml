@@ -30,7 +30,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: client/.nvmrc
           cache: npm
           cache-dependency-path: client/package-lock.json
 
@@ -102,6 +102,11 @@ jobs:
       - name: Run smoke test
         shell: pwsh
         run: ./scripts/smoke.ps1
+
+      - name: Verify migrations are repeatable and match the models
+        run: |
+          docker compose run --rm migrate
+          docker compose run --rm migrate flask --app wsgi schema diff
 
       - name: Show logs on failure
         if: failure()
