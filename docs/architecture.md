@@ -256,7 +256,7 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
 | R29 | Client + server validation; hashed passwords | Client + Engine | — | — | pending |
 | R30 | Config in env vars; CORS limited to client URL | Engine `config.py` | — | `.env` | done; per-environment validation (`APP_ENV`, D16) |
 | R31 | Use a virtual environment | Engine | — | — | documented in README |
-| R32 | Optional cloud deployment (Render/Neon/Redis Cloud/Cloudinary) | Engine + worker container, `render.yaml` | — | — | in progress: Engine/worker on Render Free ([deployment-render.md](deployment-render.md), D18); Vercel and Cloudinary pending |
+| R32 | Optional cloud deployment (Render/Neon/Redis Cloud/Cloudinary) | Engine + worker container, `render.yaml` | — | — | in progress: Engine/worker on Render Free ([deployment-render.md](deployment-render.md), D18); Cloudinary images and Brevo e-mail opt-in (D19); Vercel pending |
 
 ## 6. Decisions (where the spec leaves a choice open)
 
@@ -280,6 +280,7 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
 | D16 | `APP_ENV` = development / testing / production; production validates secrets, URLs and CORS at start-up and defaults when `APP_ENV` is unset | A forgotten variable stops the deployment instead of running with development fallbacks; Compose sets `development` explicitly |
 | D17 | Socket.IO authorisation from the database at connect time, plus forced reconnect (`disconnect_user_sockets`) on logout, deletion and role change | JWT claims can be stale or forged by a holder of an old token; one reconnect path re-authorises sockets on every replica (§3.8) |
 | D18 | Demonstration deployment runs Engine and worker as two supervised processes in one Render Free container (`engine/deploy/render-start.sh`), migrating first; bounded Redis pools (`REDIS_MAX_CONNECTIONS`) | Render Free has no background workers or pre-deploy step and allows 512 MB; Redis Cloud Free allows 30 connections. Compose keeps separate services ([deployment-render.md](deployment-render.md)) |
+| D19 | Pluggable providers selected by environment: `STORAGE_BACKEND` = local/cloudinary (`services/storage.py`), `EMAIL_BACKEND` = smtp/brevo (`tasks/email.py`); both call the providers' HTTPS REST APIs with `requests`; the worker runs RQ's scheduler so `Retry(interval=...)` works | Local defaults keep Compose and the existing deployment unchanged; no new SDK dependencies; Brevo's HTTPS API works where SMTP is unavailable; permanent e-mail errors cancel retries ([deployment-render.md](deployment-render.md)) |
 
 ## 7. Repository layout
 
@@ -289,7 +290,8 @@ engine/            Flask Engine + RQ worker (same image)
   app/
     api/           REST blueprints (one module per resource)
     models/        SQLAlchemy models (single source of schema)
-    services/      cache keys/TTL, circuit breaker, weather client, scoring, auth, schema
+    services/      cache keys/TTL, circuit breaker, weather client, scoring, auth, schema,
+                   image storage (local / Cloudinary)
     tasks/         RQ jobs executed by the worker process
     realtime.py    Socket.IO handlers, room naming, forced re-authorisation
     cli.py         `flask schema upgrade|diff`

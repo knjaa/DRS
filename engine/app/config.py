@@ -16,6 +16,7 @@ connection credentials cannot leak into logs.
 """
 
 import os
+import re
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
@@ -33,6 +34,10 @@ _PLACEHOLDER_MARKERS = ("change-me", "changeme", "change_me", "dev-only", "place
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off", ""}
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+STORAGE_BACKENDS = ("local", "cloudinary")
+EMAIL_BACKENDS = ("smtp", "brevo")
+_CLOUD_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_EMAIL_ADDRESS = re.compile(r"[^@\s<>\"]+@[^@\s<>\"]+\.[A-Za-z]{2,}")
 
 _DEV_DEFAULTS = {
     "SECRET_KEY": "dev-only-change-me",
@@ -150,11 +155,76 @@ def load_config(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         "MAIL_FROM": optional("MAIL_FROM", "no-reply@drs.local"),
         "UPLOAD_DIR": optional("UPLOAD_DIR", "/data/uploads"),
         "REPORT_DIR": optional("REPORT_DIR", "/data/reports"),
+        "MAX_IMAGE_BYTES": number("MAX_IMAGE_BYTES", str(5 * 1024 * 1024), int, 1),
     }
+    settings.update(_provider_settings(env, errors))
 
     if errors:
         details = "\n".join(f"  - {e}" for e in errors)
         raise ConfigError(f"Invalid configuration for APP_ENV={app_env}:\n{details}")
+    return settings
+
+
+def _provider_settings(env: Mapping[str, str], errors: list[str]) -> dict[str, Any]:
+    """Image storage and e-mail providers (deployment-render.md). Both default to the local
+    implementations, so a deployment keeps working until it opts in with STORAGE_BACKEND /
+    EMAIL_BACKEND; a provider's credentials are required only once it is selected."""
+
+    def get(name: str, default: str = "") -> str:
+        return env.get(name, default).strip()
+
+    def choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
+        value = get(name, default).lower() or default
+        if value not in allowed:
+            errors.append(f"{name} must be one of: {', '.join(allowed)}")
+            return default
+        return value
+
+    def credential(name: str, backend: str) -> str:
+        value = get(name)
+        if not value:
+            errors.append(f"{name} is required when {backend} is selected")
+        elif any(c.isspace() for c in value) or any(
+            marker in value.lower() for marker in _PLACEHOLDER_MARKERS
+        ):
+            errors.append(f"{name} looks like a placeholder or is malformed")
+        return value
+
+    storage = choice("STORAGE_BACKEND", "local", STORAGE_BACKENDS)
+    settings: dict[str, Any] = {
+        "STORAGE_BACKEND": storage,
+        "CLOUDINARY_CLOUD_NAME": "",
+        "CLOUDINARY_API_KEY": "",
+        "CLOUDINARY_API_SECRET": "",
+    }
+    if storage == "cloudinary":
+        backend = "STORAGE_BACKEND=cloudinary"
+        cloud_name = credential("CLOUDINARY_CLOUD_NAME", backend)
+        if cloud_name and not _CLOUD_NAME.fullmatch(cloud_name):
+            errors.append("CLOUDINARY_CLOUD_NAME may contain only letters, digits, '_' and '-'")
+        settings.update(
+            CLOUDINARY_CLOUD_NAME=cloud_name,
+            CLOUDINARY_API_KEY=credential("CLOUDINARY_API_KEY", backend),
+            CLOUDINARY_API_SECRET=credential("CLOUDINARY_API_SECRET", backend),
+        )
+
+    email = choice("EMAIL_BACKEND", "smtp", EMAIL_BACKENDS)
+    settings.update(
+        EMAIL_BACKEND=email,
+        BREVO_API_KEY="",
+        BREVO_SENDER_EMAIL="",
+        BREVO_SENDER_NAME=get("BREVO_SENDER_NAME", "DRS") or "DRS",
+    )
+    if email == "brevo":
+        backend = "EMAIL_BACKEND=brevo"
+        sender = get("BREVO_SENDER_EMAIL")
+        if not sender:
+            errors.append(f"BREVO_SENDER_EMAIL is required when {backend} is selected")
+        elif not _EMAIL_ADDRESS.fullmatch(sender):
+            errors.append("BREVO_SENDER_EMAIL must be an e-mail address")
+        settings.update(
+            BREVO_API_KEY=credential("BREVO_API_KEY", backend), BREVO_SENDER_EMAIL=sender
+        )
     return settings
 
 
