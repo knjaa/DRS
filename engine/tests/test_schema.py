@@ -62,14 +62,21 @@ def test_schema_diff_reports_drift(migration_app):
     assert "favorites" in result.output
 
 
-def test_health_is_degraded_until_migrations_are_applied(migration_app):
+def test_health_is_degraded_until_migrations_are_applied(migration_app, monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "A" * 40)
     http = migration_app.test_client()
     response = http.get("/api/health")
     assert response.status_code == 503
+    assert response.get_json()["commit_sha"] == "a" * 40
+    assert response.cache_control.no_store
     assert response.get_json()["checks"]["migrations"] == "pending"
 
     with migration_app.app_context():
         upgrade_schema()
-    checks = http.get("/api/health").get_json()["checks"]
+    monkeypatch.delenv("RENDER_GIT_COMMIT")
+    response = http.get("/api/health")
+    assert response.status_code == 200
+    assert response.get_json()["commit_sha"] is None
+    checks = response.get_json()["checks"]
     assert checks["migrations"] == "ok"
     assert checks["database"] == "ok"

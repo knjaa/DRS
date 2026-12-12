@@ -251,4 +251,5 @@ Remove it (and its credentials) once the Key Value setup has run through KT1 wit
 - **Single instance.** One container is a single point of failure; the health check restarts it
   when the database, migrations or Redis are unhealthy.
 - **Public health endpoint.** `/api/health` is unauthenticated and shows component status and
-  the worker count, no data.
+  the registered worker count and a validated commit SHA when available. See the
+  [post-deployment smoke procedure](cloud-smoke.md) before dispatching a production check.

@@ -1,3 +1,6 @@
+import os
+import re
+
 from flask import Blueprint, jsonify
 from rq import Worker
 from sqlalchemy import text
@@ -36,5 +39,11 @@ def health():
         checks["workers"] = 0
 
     healthy = all(checks[name] == "ok" for name in ("database", "migrations", "redis"))
-    body = {"status": "ok" if healthy else "degraded", "checks": checks}
-    return jsonify(body), 200 if healthy else 503
+    revision = os.getenv("RENDER_GIT_COMMIT", "")
+    response = jsonify(
+        status="ok" if healthy else "degraded",
+        checks=checks,
+        commit_sha=revision.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", revision) else None,
+    )
+    response.cache_control.no_store = True
+    return response, 200 if healthy else 503

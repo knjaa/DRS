@@ -1,0 +1,67 @@
+name: Production smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full main SHA after Render confirms a successful deployment
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drs-production-smoke
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run offline smoke regression tests
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/tests/cloud-smoke.Tests.ps1
+
+      - name: Verify deployed main revision
+        shell: pwsh
+        env:
+          TARGET_SHA: ${{ inputs.expected_sha }}
+        run: |
+          . ./scripts/cloud-smoke.ps1
+          if (!(Test-MainCommit $env:TARGET_SHA)) {
+              'Invalid SHA or missing from main history.' >> $env:GITHUB_STEP_SUMMARY
+              exit 1
+          }
+          $ExpectedSha = $env:TARGET_SHA.ToLowerInvariant()
+          try {
+              $report = Invoke-CloudSmoke
+              if (!(Test-SmokeReport $report) -or $report.mode -ne 'production-revision') {
+                  throw 'Invalid smoke report'
+              }
+          } catch {
+              'Smoke execution failed or returned an incomplete report.' >> $env:GITHUB_STEP_SUMMARY
+              exit 1
+          }
+          $report | ConvertTo-Json -Depth 5
+          @(
+              "## Production smoke $($report.result)"
+              "Expected $ExpectedSha in $($report.elapsedMs) ms"
+              ''
+              '| Check | Status | Attempts | ms | Detail |'
+              '| --- | --- | ---: | ---: | --- |'
+              foreach ($row in $report.checks) {
+                  "| $($row.check) | $($row.status) | $($row.attempts) | $($row.elapsedMs) | $($row.detail) |"
+              }
+          ) >> $env:GITHUB_STEP_SUMMARY
+          exit $report.exitCode
