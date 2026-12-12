@@ -152,9 +152,21 @@ events are fanned out through Redis. Example split:
 
 ## Cloud deployment (demonstration)
 
-The Engine and worker deploy to Render Free as one Docker container (Neon PostgreSQL, Redis
-Cloud); settings, environment variables, resource budget and known limitations, including the
-missing TLS to Redis Cloud Free, are in [docs/deployment-render.md](docs/deployment-render.md).
+A demonstration deployment with synthetic data only:
+
+| Part | Where |
+|---|---|
+| Client | Vercel: https://drs-client-mu.vercel.app |
+| Engine + RQ worker (one container) | Render Free: https://drs-engine.onrender.com |
+| PostgreSQL | Neon |
+| Redis-compatible store | Render Key Value Free (Valkey 8.1, private network only) |
+| Images / e-mail | Cloudinary / Brevo |
+
+Render deploys `main` automatically after the CI checks pass. Local development and CI keep
+using Redis 7. Settings, the private Key Value connection, free-tier limits, the rollback
+procedure (including the temporary Redis Cloud fallback) and what is still unverified in the
+cloud (image upload, e-mail delivery, background jobs; checked during KT1) are in
+[docs/deployment-render.md](docs/deployment-render.md).
 
 ## Directory map
 
