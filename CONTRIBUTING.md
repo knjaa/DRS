@@ -48,16 +48,42 @@ python -m venv .venv
 pip install -r requirements-dev.txt
 ruff check .                      # lint (add --fix for safe automatic fixes)
 ruff format --check .             # formatting, read-only (drop --check to apply)
-pytest -q
 ```
 
-Without a local Python 3.12 you can run the same checks in the Engine image (it runs as a
-non-root user that cannot write cache directories, hence the no-cache flags):
+#### Backend tests (PostgreSQL)
+
+The tests run against PostgreSQL, never SQLite (the specification forbids it). They use a
+disposable test database from `docker-compose.test.yml` (project `drs-test`, port `55432` on
+localhost, data in memory), separate from the development stack and its `drs` database.
+`APP_ENV=testing` reads the database **only** from `TEST_DATABASE_URL`; `DATABASE_URL` is
+ignored, so tests can never fall back to a development or production database.
 
 ```powershell
-docker compose build engine
-docker compose run --rm --no-deps engine sh -c "ruff check --no-cache . && ruff format --no-cache --check . && pytest -q -p no:cacheprovider"
+# from the repository root: start the test database (once per session)
+docker compose -f docker-compose.test.yml up -d --wait
+
+cd engine
+$env:TEST_DATABASE_URL = "postgresql+psycopg://drs_test:drs_test@127.0.0.1:55432/drs_test"
+# Linux/macOS: export TEST_DATABASE_URL=postgresql+psycopg://drs_test:drs_test@127.0.0.1:55432/drs_test
+pytest -q
+
+# when done (discards the in-memory data)
+docker compose -f docker-compose.test.yml down
 ```
+
+Without a local Python 3.12, run Ruff and the tests in the Engine image against the same test
+database (it mounts the current `engine/` sources read-only):
+
+```powershell
+docker compose -f docker-compose.test.yml run --rm --build tests
+```
+
+The fixtures drop and recreate the test database's `public` schema around every database test.
+Before that, `tests/database.py` refuses any database that is not PostgreSQL on localhost with a
+name ending in `_test`, that is the database `DATABASE_URL` points at, or whose server reports a
+different name. Without `TEST_DATABASE_URL` the database tests fail with instructions (they are
+never skipped). `TEST_DB_PORT` changes the host port if 55432 is taken. Redis stays faked
+(`fakeredis`) in unit tests.
 
 ### Database migrations (`engine/`)
 

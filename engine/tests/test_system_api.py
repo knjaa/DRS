@@ -47,14 +47,14 @@ def test_ping_is_rate_limited_across_clients(app, queue):
     assert queue.count == SYSTEM_PING_LIMIT
 
 
-def test_ping_fails_closed_without_redis(make_app, queue):
+def test_ping_fails_closed_without_redis(make_app, queue, test_database_url):
     server = fakeredis.FakeServer()
     server.connected = False
     from app import create_app
     from app.config import load_config
 
     app = create_app(
-        load_config({"APP_ENV": "testing"}),
+        load_config({"APP_ENV": "testing", "TEST_DATABASE_URL": test_database_url}),
         redis_client=fakeredis.FakeRedis(server=server, decode_responses=True),
     )
     assert app.test_client().post("/api/system/ping").status_code == 503

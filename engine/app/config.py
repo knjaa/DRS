@@ -4,12 +4,16 @@
 
 * ``development`` - local work and the Docker Compose stack; convenient fallbacks for every
   setting, diagnostics endpoints enabled.
-* ``testing``     - pytest; fixed fake secrets, in-memory database, no Socket.IO message queue.
+* ``testing``     - pytest; fixed fake secrets, no Socket.IO message queue, and the database from
+  ``TEST_DATABASE_URL`` only (a disposable PostgreSQL test database; ``DATABASE_URL`` is
+  ignored, so tests can never fall back to a development or production database).
 * ``production``  - every secret and connection URL must be set explicitly and pass validation;
   debug mode and diagnostics endpoints are off.
 
 When `APP_ENV` is missing the Engine assumes ``production``: a deployment that forgets to set it
 fails closed (start-up stops on missing secrets) instead of running with development fallbacks.
+
+PostgreSQL is the only supported database in every environment; SQLite is rejected.
 
 Validation errors name the offending variables but never echo their values, so secrets and
 connection credentials cannot leak into logs.
@@ -49,9 +53,6 @@ _DEV_DEFAULTS = {
 _TEST_DEFAULTS = {
     "SECRET_KEY": "testing-secret-key-not-for-real-use-000000",
     "JWT_SECRET_KEY": "testing-jwt-secret-key-not-for-real-use-00",
-    # SQLite only stands in for PostgreSQL inside the unit-test process; it is rejected in
-    # production and never used by the running system (the spec forbids it there).
-    "DATABASE_URL": "sqlite://",
     "REDIS_URL": "redis://localhost:6379/15",
     "CORS_ORIGINS": "http://localhost:5173",
 }
@@ -110,7 +111,17 @@ def load_config(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
 
     secret_key = required("SECRET_KEY")
     jwt_secret_key = required("JWT_SECRET_KEY")
-    database_url = required("DATABASE_URL")
+    if testing:
+        database_var = "TEST_DATABASE_URL"
+        database_url = env.get(database_var, "").strip()
+        if not database_url:
+            errors.append(
+                "TEST_DATABASE_URL is required when APP_ENV=testing "
+                "(a disposable PostgreSQL test database; DATABASE_URL is never used for tests)"
+            )
+    else:
+        database_var = "DATABASE_URL"
+        database_url = required(database_var)
     redis_url = required("REDIS_URL")
     cors_origins = [o.strip() for o in required("CORS_ORIGINS").split(",") if o.strip()]
 
@@ -121,7 +132,7 @@ def load_config(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
             errors.append("SECRET_KEY and JWT_SECRET_KEY must be different")
         if flag("FLASK_DEBUG", False):
             errors.append("FLASK_DEBUG must not be enabled in production")
-    _check_database_url(database_url, errors, production=production)
+    _check_database_url(database_var, database_url, errors, production=production)
     _check_redis_url(redis_url, errors)
     _check_cors_origins(cors_origins, errors, production=production)
 
@@ -240,25 +251,25 @@ def _check_secret(name: str, value: str, errors: list[str]) -> None:
         errors.append(f"{name} is too predictable; generate a random value")
 
 
-def _check_database_url(value: str, errors: list[str], *, production: bool) -> None:
+def _check_database_url(name: str, value: str, errors: list[str], *, production: bool) -> None:
     if not value:
         return
     try:
         url = make_url(value)
     except ArgumentError:
-        errors.append("DATABASE_URL is not a valid database URL")
+        errors.append(f"{name} is not a valid database URL")
         return
     if url.get_backend_name() == "sqlite":
-        if production:
-            errors.append("DATABASE_URL must point to PostgreSQL (SQLite is not allowed)")
+        # The project specification forbids SQLite, in tests as everywhere else.
+        errors.append(f"{name} must point to PostgreSQL (SQLite is not allowed)")
         return
     if url.get_backend_name() != "postgresql":
-        errors.append("DATABASE_URL must use the postgresql+psycopg driver")
+        errors.append(f"{name} must use the postgresql+psycopg driver")
     if production:
         if not url.host or not url.database:
-            errors.append("DATABASE_URL must include a host and a database name")
+            errors.append(f"{name} must include a host and a database name")
         if url.password and any(m in url.password.lower() for m in _PLACEHOLDER_MARKERS):
-            errors.append("DATABASE_URL uses a placeholder password")
+            errors.append(f"{name} uses a placeholder password")
 
 
 def _check_redis_url(value: str, errors: list[str]) -> None:

@@ -16,7 +16,7 @@
 <!-- Commands you ran and their result, plus any manual checks (browser, Mailpit, smoke test). -->
 
 - [ ] `client`: `npm run lint`, `npm run format:check`, `npm run test`, `npm run build`
-- [ ] `engine`: `ruff check .`, `ruff format --check .`, `pytest -q`
+- [ ] `engine`: `ruff check .`, `ruff format --check .`, `pytest -q` (PostgreSQL test database, see CONTRIBUTING.md)
 - [ ] `docker compose up -d --build` + `./scripts/smoke.ps1` (if Docker, compose or engine startup changed)
 
 ## Checklist

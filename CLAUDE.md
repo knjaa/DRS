@@ -7,7 +7,7 @@ see [CONTRIBUTING.md](CONTRIBUTING.md) for the same rules in more detail.
 
 DRS 2026/27 course project: a fishing location and catch sharing platform. The source of truth
 for requirements, data ownership and decisions is [docs/architecture.md](docs/architecture.md)
-(requirement map in §5, decisions D1–D19 in §6, pending work order in §8). Read the relevant
+(requirement map in §5, decisions D1–D20 in §6, pending work order in §8). Read the relevant
 section before changing behaviour.
 
 ## Architecture (do not change without an explicit request)
@@ -70,7 +70,7 @@ Engine (run in `engine/`, Python 3.12 virtualenv):
 pip install -r requirements-dev.txt
 ruff check .          # config in engine/pyproject.toml
 ruff format --check .
-pytest -q
+pytest -q             # needs TEST_DATABASE_URL (below)
 flask --app wsgi schema upgrade             # apply migrations (needs DATABASE_URL)
 flask --app wsgi db migrate -m "<change>"   # new revision after a model change; review it
 flask --app wsgi schema diff                # database vs models; exit 1 on drift
@@ -96,10 +96,15 @@ Full stack: `docker compose up -d --build`, then `./scripts/smoke.ps1` (PowerShe
 - Any behaviour change ships with tests; bug fixes include a regression test.
 - Client tests: Vitest + React Testing Library (`src/**/*.test.{js,jsx}`), mocking at the
   `src/api/*` boundary. Query by role/label/text the user sees.
-- Engine tests: pytest in `engine/tests/`, using `fakeredis` and monkeypatched HTTP. Unit tests
-  must not require a running PostgreSQL, Redis or network; the `app`/`make_app` fixtures in
-  `tests/conftest.py` build an `APP_ENV=testing` Engine on in-memory SQLite (a test stand-in
-  only). PostgreSQL-specific behaviour is covered by the Docker Integration job.
+- Engine tests: pytest in `engine/tests/` against a disposable PostgreSQL test database
+  (`docker compose -f docker-compose.test.yml up -d --wait`, then
+  `TEST_DATABASE_URL=postgresql+psycopg://drs_test:drs_test@127.0.0.1:55432/drs_test`; or run
+  everything with `docker compose -f docker-compose.test.yml run --rm --build tests`). SQLite is
+  rejected everywhere, tests included. `APP_ENV=testing` uses only `TEST_DATABASE_URL`, never
+  `DATABASE_URL`. The `app`/`make_app`/`migration_app` fixtures in `tests/conftest.py` start
+  every database test on an empty schema and drop it afterwards; `tests/database.py` refuses
+  anything but a local database named `*_test`. Never weaken those checks or point tests at
+  another database. Redis stays `fakeredis`; HTTP is monkeypatched; no network.
 - Never skip, delete or weaken existing tests to get a green build.
 - Before reporting work as done, run the relevant commands above and report their real
   output. Do not claim a check passed unless you ran it.
