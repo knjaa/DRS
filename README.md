@@ -82,7 +82,7 @@ http://localhost:8080 and click
 **Ping worker**: a `system:pong` event from the worker appears in the list.
 
 ```powershell
-docker compose run --rm --no-deps engine pytest -q
+docker compose -f docker-compose.test.yml run --rm --build tests   # Ruff + pytest on PostgreSQL
 ```
 
 Scale worker processes: `docker compose up -d --scale worker=3`. Stop: `docker compose down`

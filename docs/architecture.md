@@ -281,6 +281,7 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
 | D17 | Socket.IO authorisation from the database at connect time, plus forced reconnect (`disconnect_user_sockets`) on logout, deletion and role change | JWT claims can be stale or forged by a holder of an old token; one reconnect path re-authorises sockets on every replica (§3.8) |
 | D18 | Demonstration deployment runs Engine and worker as two supervised processes in one Render Free container (`engine/deploy/render-start.sh`), migrating first; bounded Redis pools (`REDIS_MAX_CONNECTIONS`) | Render Free has no background workers or pre-deploy step and allows 512 MB; Redis Cloud Free allows 30 connections. Compose keeps separate services ([deployment-render.md](deployment-render.md)) |
 | D19 | Pluggable providers selected by environment: `STORAGE_BACKEND` = local/cloudinary (`services/storage.py`), `EMAIL_BACKEND` = smtp/brevo (`tasks/email.py`); both call the providers' HTTPS REST APIs with `requests`; the worker runs RQ's scheduler so `Retry(interval=...)` works | Local defaults keep Compose and the existing deployment unchanged; no new SDK dependencies; Brevo's HTTPS API works where SMTP is unavailable; permanent e-mail errors cancel retries ([deployment-render.md](deployment-render.md)) |
+| D20 | Backend tests run on a disposable PostgreSQL database (`docker-compose.test.yml` locally, a service container in the Backend CI job) selected only by `TEST_DATABASE_URL`; SQLite is rejected in every environment | The specification forbids SQLite; enums, CHECK constraints, cascades and the migration lock are now tested where they run. Destructive fixtures verify a local `*_test` database first (`engine/tests/database.py`) |
 
 ## 7. Repository layout
 
@@ -304,6 +305,7 @@ engine/            Flask Engine + RQ worker (same image)
 docs/              architecture (this file)
 scripts/           smoke / integration test (REST, worker, Socket.IO through nginx)
 docker-compose.yml all components
+docker-compose.test.yml  disposable PostgreSQL (and test runner) for the backend tests
 render.yaml        Render Blueprint (demonstration deployment)
 ```
 

@@ -168,7 +168,9 @@ def test_cors_format_is_checked_outside_production_too():
 
 
 def test_testing_has_no_message_queue_and_no_debug():
-    cfg = load_config({"APP_ENV": "testing"})
+    cfg = load_config(
+        {"APP_ENV": "testing", "TEST_DATABASE_URL": "postgresql+psycopg://t@localhost/drs_test"}
+    )
     assert cfg["TESTING"] is True
     assert cfg["DEBUG"] is False
     assert cfg["SOCKETIO_MESSAGE_QUEUE"] is None

@@ -54,6 +54,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
+    # Disposable PostgreSQL for pytest (same image and test-only credentials as
+    # docker-compose.test.yml); tests never use DATABASE_URL.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: drs_test
+          POSTGRES_PASSWORD: drs_test
+          POSTGRES_DB: drs_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U drs_test -d drs_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://drs_test:drs_test@127.0.0.1:55432/drs_test
+
     defaults:
       run:
         working-directory: engine
