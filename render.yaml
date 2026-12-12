@@ -1,13 +1,18 @@
 # Render Blueprint for the student demonstration deployment (synthetic data only).
-# One free web service runs the Engine (gunicorn) and the RQ worker in one container; PostgreSQL
-# (Neon) and Redis (Redis Cloud) are external. Settings and limitations: docs/deployment-render.md.
+# One free web service (https://drs-engine.onrender.com) runs the Engine (gunicorn) and the RQ
+# worker in one container. PostgreSQL is Neon. Redis is the Render Key Value Free instance
+# (Valkey 8.1, Frankfurt), created in the dashboard and reached only over Render's private
+# network; it is deliberately NOT declared here, so syncing this Blueprint never creates,
+# replaces or deletes it. Settings, limitations and rollback: docs/deployment-render.md.
 # Values marked `sync: false` are entered in the Render dashboard and never committed.
 services:
   - type: web
     name: drs-engine
     runtime: docker
     plan: free
-    region: frankfurt # keep close to the Neon and Redis Cloud regions
+    region: frankfurt # same region as the Key Value instance (private network) and close to Neon
+    branch: main
+    autoDeployTrigger: checksPass # deploy a new main commit only after its GitHub checks pass
     dockerContext: ./engine
     dockerfilePath: ./engine/Dockerfile
     dockerCommand: bash deploy/render-start.sh
@@ -23,9 +28,9 @@ services:
         sync: false
       - key: MIGRATION_DATABASE_URL # Neon direct connection (host without -pooler)
         sync: false
-      - key: REDIS_URL # Redis Cloud: redis://default:<password>@<host>:<port>/0
+      - key: REDIS_URL # Key Value "Internal URL" (internal authentication on); never the external URL
         sync: false
-      - key: CORS_ORIGINS # https origin(s) of the Vercel client, comma separated
+      - key: CORS_ORIGINS # https://drs-client-mu.vercel.app (no trailing slash, no *)
         sync: false
       - key: REDIS_MAX_CONNECTIONS
         value: "4"
@@ -33,6 +38,6 @@ services:
         value: "25"
       - key: MALLOC_ARENA_MAX
         value: "2"
-      # Optional integrations (D19), set in the dashboard when activating them, not here:
+      # Integrations (D19), configured in the dashboard only, never here:
       # STORAGE_BACKEND=cloudinary + CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
       # EMAIL_BACKEND=brevo + BREVO_API_KEY, BREVO_SENDER_EMAIL (+ optional BREVO_SENDER_NAME)

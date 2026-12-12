@@ -44,7 +44,9 @@ Hard boundaries:
   call `realtime.disconnect_user_sockets(user_id)` after committing (docs/architecture.md §3.8).
 - Render deployment (docs/deployment-render.md, D18): `engine/deploy/render-start.sh` migrates,
   then supervises gunicorn and the RQ worker in one container. Keep it working when changing
-  entry points, and keep Redis clients bounded (`extensions.redis_from_url`, 30-connection cap).
+  entry points, and keep Redis clients bounded (`extensions.redis_from_url`; Key Value Free
+  allows 50 connections, the Redis Cloud fallback 30). The Key Value instance is not in
+  `render.yaml`; do not add one.
 - Images go through `app/services/storage.py` (`get_storage()`: local or Cloudinary) and e-mail
   through `app/tasks/email.py` in the worker (SMTP or Brevo); both selected by environment
   (D19). Never put credentials in job arguments, and never accept URLs or client-chosen names

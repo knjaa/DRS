@@ -1,18 +1,40 @@
-# Deployment: Render Free + Neon + Redis Cloud (demonstration)
+# Deployment: Vercel + Render Free + Neon + Render Key Value (demonstration)
 
 This is a **student demonstration environment that holds synthetic data only.** It trades
-availability and transport security for zero cost (see [Limitations](#limitations-and-risks)).
-Never put real personal data or reused passwords into it.
+availability and durability for zero cost (see [Limitations](#limitations-and-risks)). Never put
+real personal data or reused passwords into it.
 
-| Component | Service | Plan |
+| Component | Service | Plan / URL |
 |---|---|---|
-| Engine (Flask + Socket.IO, gunicorn) **and** RQ worker | Render Web Service (Docker) | Free, 512 MB RAM |
+| Client (React) | Vercel | https://drs-client-mu.vercel.app |
+| Engine (Flask + Socket.IO, gunicorn) **and** RQ worker | Render Web Service `drs-engine` (Docker, Frankfurt) | Free, 512 MB RAM, https://drs-engine.onrender.com |
 | PostgreSQL 16 | Neon | Free |
-| Redis 7.4 (cache, RQ queue, Socket.IO pub/sub, JWT blocklist) | Redis Cloud | Free: 30 MB, 30 connections, 100 ops/s, no TLS |
-| Client (React) | Vercel | configured later |
+| Redis-compatible store (cache, RQ queue, Socket.IO pub/sub, JWT blocklist) | Render Key Value, Valkey 8.1.13, Frankfurt | Free: 25 MB, 50 connections, `noeviction`, internal authentication on, external access off |
+| Image storage | Cloudinary | Free |
+| Transactional e-mail | Brevo | Free |
+| Fallback store (temporary, not in use) | Redis Cloud | Free: 30 MB, 30 connections, no TLS |
 
-The local Docker Compose stack is unchanged: it still runs `migrate`, `engine` and `worker` as
-separate services from the same image. Only Render uses the start script below.
+Local development (Docker Compose) and CI keep using **Redis 7** (`redis:7-alpine`, and
+`fakeredis` in the tests). Only the cloud deployment uses Valkey; the Engine talks plain Redis
+protocol through redis-py and RQ and needs no code changes for it. The local stack still runs
+`migrate`, `engine` and `worker` as separate services from the same image; only Render uses the
+start script below.
+
+## Verification status
+
+| Verified in the cloud | Not yet verified in the cloud |
+|---|---|
+| REST health check (`/api/health`) | Actual image upload and deletion (Cloudinary) |
+| Database connectivity (Neon) and migrations | Actual e-mail delivery (Brevo) |
+| Key Value connectivity | Background job execution by the worker |
+| Worker registration (worker count in `/api/health`) | Automatic deploys after future merges (`checksPass`) |
+| CORS from the Vercel origin | |
+| Socket.IO connection from the Vercel client | |
+
+Cloudinary, Brevo and the worker are exercised for real during the **KT1** implementation, when
+the features that upload images, send e-mail and enqueue jobs exist. Until then their
+configuration is in place but unproven end to end. The first merge to `main` after this change
+is the check for automatic deploys.
 
 ## How the container starts
 
@@ -35,20 +57,27 @@ Render runs the existing `engine/Dockerfile` with the start command
 
 ## Render settings
 
-Create the service from the Blueprint [render.yaml](../render.yaml) (Dashboard → New →
-Blueprint) or manually with the same values:
+The web service is defined by the Blueprint [render.yaml](../render.yaml). The Key Value
+instance is **not** part of the Blueprint: it was created once in the dashboard and is only
+referenced through `REDIS_URL`, so a Blueprint sync can never create, replace or delete it.
+Do not add a `keyvalue` resource to `render.yaml`.
 
 | Setting | Value |
 |---|---|
 | Service type / runtime | Web Service / Docker |
 | Instance type | Free |
-| Region | Frankfurt (choose Neon and Redis Cloud regions close to it) |
+| Region | Frankfurt (must match the Key Value region for the private network) |
 | Branch | `main` |
 | Dockerfile path | `./engine/Dockerfile` |
 | Docker build context | `./engine` |
 | Docker command | `bash deploy/render-start.sh` |
 | Health check path | `/api/health` (200 only when database, migrations and Redis are OK) |
-| Auto-deploy | on commit (default) |
+| Auto-deploy | **After CI Checks Pass** (`autoDeployTrigger: checksPass`) |
+
+**Auto-deploy after checks.** Render deploys a new commit on `main` only after its GitHub
+checks (**Frontend**, **Backend**, **Docker Integration**) have passed; a commit with a failed
+check is not deployed and the previous deploy keeps running. Manual deploys from the dashboard
+are still possible.
 
 ## Environment variables
 
@@ -62,8 +91,8 @@ them. The Engine prints variable names, never values, when validation fails.
 | `JWT_SECRET_KEY` | yes | random, 32+ characters, different from `SECRET_KEY` (Blueprint: `generateValue`) |
 | `DATABASE_URL` | yes | Neon **pooled** connection: `postgresql+psycopg://<user>:<password>@<endpoint>-pooler.<region>.aws.neon.tech/<db>?sslmode=require` |
 | `MIGRATION_DATABASE_URL` | recommended | Neon **direct** connection (same, host without `-pooler`). Migrations need it: the migration lock is a session-level advisory lock, which a transaction-mode pooler does not keep |
-| `REDIS_URL` | yes | Redis Cloud: `redis://default:<password>@<host>:<port>/0` |
-| `CORS_ORIGINS` | yes | the client's https origin(s), comma separated, e.g. `https://<project>.vercel.app` (no `*`, no trailing slash) |
+| `REDIS_URL` | yes | the Key Value instance's **Internal URL** (see below) |
+| `CORS_ORIGINS` | yes | `https://drs-client-mu.vercel.app` (comma separated if more; no `*`, no trailing slash) |
 | `REDIS_MAX_CONNECTIONS` | no | `4` (per pool; see the connection budget) |
 | `GUNICORN_THREADS` | no | `25`; each open WebSocket holds one thread |
 | `MALLOC_ARENA_MAX` | no | `2` (less glibc memory fragmentation with many threads) |
@@ -74,15 +103,42 @@ Neon shows connection strings starting with `postgresql://`; replace the scheme 
 `postgresql+psycopg://` (the Engine uses psycopg 3). Keep `sslmode=require`.
 
 Do **not** set `SYSTEM_DIAGNOSTICS` (the `/api/system/*` endpoints stay disabled, D15) or
-`FLASK_DEBUG` (rejected in production). Vercel is configured in a later task.
+`FLASK_DEBUG` (rejected in production).
+
+**Vercel.** The client project builds `client/` with `npm run build` and sets
+`VITE_API_BASE=https://drs-engine.onrender.com` (a public URL, not a secret), so REST calls and
+Socket.IO go directly to the Engine. The Engine accepts them because the Vercel origin is in
+`CORS_ORIGINS`.
+
+## Key Value connection (private network)
+
+- **Internal URL only.** `REDIS_URL` is the *Internal Key Value URL* from the instance's
+  dashboard page (Connect → Internal). It points at the instance's private hostname on port
+  6379 and, because internal authentication is enabled, includes the generated credentials. It
+  is a secret: paste it only into the `drs-engine` Environment page, never into the repository,
+  logs, issues or chat.
+- **Private network.** The web service and the Key Value instance are in the same region
+  (Frankfurt) and workspace, so traffic stays on Render's private network. **External access is
+  disabled** (no allowed IP ranges), so the instance cannot be reached from the internet, from
+  developer machines or from CI. The URL scheme is `redis://`: traffic is not TLS-encrypted, but
+  it never leaves Render's private network, unlike the previous Redis Cloud setup.
+- **Authentication.** Internal authentication stays enabled, so even services in the same
+  private network need the credentials. If the credentials are rotated in the dashboard, update
+  `REDIS_URL` and redeploy.
+- **Compatibility.** Valkey 8.1 speaks the Redis protocol; redis-py, RQ (including its
+  scheduler) and the Flask-SocketIO message queue work unchanged. `/api/health` reports the
+  connection and the registered worker.
 
 ## Image storage (Cloudinary) and e-mail (Brevo)
 
-Both integrations are **opt-in** (D19). Without the variables below the service keeps running as
-before: images on the ephemeral local disk, e-mail over SMTP (no working server on Render). Set
-a backend together with its credentials; selecting a backend without valid credentials stops
-start-up with a message naming the missing variables (never their values). Add them in the
-Render dashboard (Environment), not in `render.yaml`, then redeploy.
+Both integrations are selected by environment variables (D19) and are **configured** on the
+`drs-engine` service; their real behaviour (uploads, deletions, delivered e-mail) is verified
+during KT1 (see [Verification status](#verification-status)). Without the variables the service
+falls back to the local defaults: images on the ephemeral local disk, e-mail over SMTP (no
+working server on Render). Set a backend together with its credentials; selecting a backend
+without valid credentials stops start-up with a message naming the missing variables (never
+their values). Add them in the Render dashboard (Environment), not in `render.yaml`, then
+redeploy.
 
 | Variable | Value | Activates |
 |---|---|---|
@@ -123,8 +179,8 @@ Flask app per process, no preload. Measured locally with `docker run --memory=51
 image: about 150 MiB after start-up and 154 MiB after 300 health requests at 50 in parallel.
 RQ forks a short-lived process per job (copy-on-write).
 
-**Redis connections (30 for the whole database).** Every pool is bounded and waits up to 2 s
-for a free connection instead of opening more (`REDIS_MAX_CONNECTIONS`):
+**Key Value connections (50 for the instance).** Every pool is bounded and waits up to 2 s for
+a free connection instead of opening more (`REDIS_MAX_CONNECTIONS`):
 
 | Client | Connections |
 |---|---|
@@ -135,37 +191,58 @@ for a free connection instead of opening more (`REDIS_MAX_CONNECTIONS`):
 | Running job (its own app pool and Socket.IO emitter) | about 2 |
 | **Worst case per instance** | **about 15** |
 
-Measured idle: 6 connections before the scheduler was enabled (7 after a load burst), one more
-with it; no rejected connections. During a deploy Render briefly runs the old and the new
-instance side by side; the theoretical worst case of both together reaches the 30-connection
-cap, so lower `REDIS_MAX_CONNECTIONS` to `3` if "max number of clients reached" ever appears.
+Measured idle (locally, against Redis): 7 connections with the scheduler; no rejected
+connections. During a deploy Render briefly runs the old and the new instance side by side;
+both together stay at about 30, well inside the 50-connection limit. The budget was sized for
+the 30-connection Redis Cloud fallback and still fits it.
 
-**Operations (100/s).** The RQ worker blocks on the queue instead of polling, Socket.IO listens
-with a blocking subscription, and caches are read-through, so idle load is a few operations per
-minute. A demo with a handful of users stays far below the limit; load tests would not.
+**Memory in Key Value (25 MB).** Job results expire after 5 minutes and caches have TTLs (see
+`engine/app/services/cache.py`). The eviction policy is **noeviction**, so RQ jobs and the JWT
+blocklist are never silently evicted; a full instance returns errors that the Engine already
+handles (fail closed).
 
-**Memory in Redis (30 MB).** Job results expire after 5 minutes and caches have TTLs (see
-`engine/app/services/cache.py`). Set the Redis Cloud eviction policy to **noeviction**, so RQ
-jobs and the JWT blocklist are never silently evicted; a full database then returns errors that
-the Engine already handles (fail closed).
+## Rollback
+
+Render keeps every previous deploy. Choose the step that matches the failure:
+
+1. **Bad application deploy.** In `drs-engine` → Events, pick the last good deploy and use
+   **Rollback** (or revert the commit on `main` through a pull request; the revert deploys after
+   checks pass). A rollback does not undo database migrations: the older code then runs on the
+   newer schema, so check that the two are compatible first. A schema downgrade is a separate,
+   explicitly approved operation on Neon (`flask --app wsgi db downgrade` over the direct
+   connection), never automatic.
+2. **Key Value problem** (unreachable, out of memory, connection limit). Switch `REDIS_URL` to
+   the retained Redis Cloud fallback in the Environment page and redeploy. The cache, queue,
+   pub/sub and blocklist start empty there (see the next point). Note that this re-introduces
+   unencrypted Redis traffic over the internet (see [Limitations](#limitations-and-risks)); switch
+   back to the Internal URL as soon as Key Value is healthy again.
+3. **State after a switch.** Nothing is migrated between Redis stores. Lost: cached data
+   (rebuilt on demand), queued but unfinished jobs, and JWT blocklist entries (tokens logged
+   out before the switch become valid again until they expire, at most 60 minutes). For a clean
+   cut, also rotate `JWT_SECRET_KEY` so every session must sign in again.
+4. **Auto-deploy problem.** If `checksPass` misbehaves, set Auto-Deploy to **Off** in the
+   dashboard and deploy manually; do not switch back to deploying on every commit.
+
+**Redis Cloud is a temporary fallback.** Its free database is kept, unused, only for step 2.
+Remove it (and its credentials) once the Key Value setup has run through KT1 without problems.
 
 ## Limitations and risks
 
-- **No TLS to Redis (security limitation, demonstration only).** Redis Cloud Free does not offer
-  TLS, so the Redis password, JWT blocklist entries, Socket.IO messages and RQ job payloads
-  cross the internet between Render and Redis Cloud unencrypted. Anyone on the network path
-  could read them or, with the password, alter queue and session data. This is accepted only
-  because the deployment holds synthetic data. Mitigations: a long random password used nowhere
-  else, rotation after the demonstration, no real user data. For anything beyond a
-  demonstration use a Redis plan with TLS and a `rediss://` URL (already accepted by the
-  configuration validation).
-- **Spin-down.** Render Free stops the service after about 15 minutes without HTTP traffic and
-  starts it on the next request (around a minute, including the migration check). The RQ
+- **Key Value Free has no persistence.** The free instance keeps data in memory only; a
+  restart or maintenance of the instance loses caches, queued jobs and the JWT blocklist (same
+  effects as point 3 of [Rollback](#rollback)). Acceptable for a demonstration only.
+- **Key Value Free limits.** 25 MB of memory, 50 connections, a single node without high
+  availability. A demo with a handful of users stays far below this; load tests would not.
+- **Redis Cloud fallback has no TLS.** If the fallback is ever used, the Redis password, JWT
+  blocklist entries, Socket.IO messages and RQ job payloads cross the internet unencrypted.
+  Accepted only for synthetic data and short-term use; rotate its password after use.
+- **Spin-down.** Render Free stops the web service after about 15 minutes without HTTP traffic
+  and starts it on the next request (around a minute, including the migration check). The RQ
   worker sleeps with it, so queued jobs wait until the next request wakes the service.
 - **Ephemeral disk.** `/data/uploads` and `/data/reports` are lost on every restart or deploy;
-  set `STORAGE_BACKEND=cloudinary` so images survive. PDF reports stay local for now.
-- **E-mail payloads in Redis.** Queued e-mail jobs (recipient, subject, body) sit in Redis,
-  which is reached without TLS (above). Acceptable only for synthetic data.
+  `STORAGE_BACKEND=cloudinary` keeps images. PDF reports stay local for now.
+- **E-mail payloads in Redis.** Queued e-mail jobs (recipient, subject, body) sit in Key Value
+  until the worker runs them. Acceptable only for synthetic data.
 - **Neon cold start.** Neon suspends idle compute; the first query after a pause takes longer.
   `pool_pre_ping` replaces stale connections.
 - **Neon pooler.** The Engine uses the pooled endpoint. If errors about prepared statements
