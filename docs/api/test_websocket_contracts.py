@@ -203,7 +203,8 @@ def test_authenticated_hello(connect, realtime, monkeypatch):
     monkeypatch.setattr(realtime, "_rooms_for", rooms)
     token = create_access_token(identity="7", additional_claims={"role": "admin"})
     packets = connect({"token": token, "role": "admin"})
-    rooms.assert_called_once_with(7, False)
+    # Once in the handler, and again when the supervisor confirms the connection.
+    assert {call.args for call in rooms.call_args_list} == {(7, False)}
     name, payload = packets["42"]
     assert name == "system:hello"
     check(name).validate(payload)

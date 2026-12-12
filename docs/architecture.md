@@ -92,16 +92,21 @@ item "Pokretanje na više računara").
 
 ### 3.1 Login with lockout (Auth)
 1. Client `POST /api/auth/login {email, password}`.
-2. Engine checks `auth:lock:<email>`; if present → `429` with remaining TTL.
-3. Engine verifies password hash (werkzeug `scrypt`/`pbkdf2`). On failure: `INCR auth:fail:<email>`
-   (set TTL 15 min on first increment); on the 3rd failure `SET auth:lock:<email> EX 900`.
+2. Engine checks `auth:lock:<email>`; if present → `429` with the remaining TTL in `Retry-After`.
+   E-mails are lowercased before they are stored, looked up or used in a key.
+3. Engine verifies the password hash (werkzeug `scrypt`; an unknown e-mail costs the same work
+   and counts the same). On failure: `INCR auth:fail:<email>` (TTL 15 min from the first
+   failure); the 3rd failure sets `auth:lock:<email> EX 900`, deletes the counter and already
+   answers `429`. Each outcome is one `WATCH`/`MULTI` transaction over both keys
+   (`services/auth_guard.py`), so parallel attempts cannot exceed three guesses: an attempt that
+   finishes after the lock gets `429` even if its password was right.
 4. On success: delete the counter, return access JWT (`jti`, `sub` = user id as a decimal
    string). A `role` claim may be included for the UI, but the Engine never authorises from
    it: roles are always read from the database (§3.8).
 5. Logout: `POST /api/auth/logout` calls `services.auth.revoke_token()` (stores
    `jwt:blocklist:<jti>` with TTL = `exp - now`), then `realtime.disconnect_user_sockets()`.
-   The JWT `token_in_blocklist_loader` rejects revoked tokens on every request and fails closed
-   (rejects) if Redis cannot be checked.
+   Protected endpoints use the helpers of §3.10. Plain `jwt_required()` also fails closed (`401`) but
+   does not check that the account still exists.
 
 ### 3.2 Author role request (real-time + e-mail)
 1. Reader `POST /api/role-requests` → row in `role_requests` (status `pending`).
@@ -167,7 +172,7 @@ All key names and TTLs are centralised in `engine/app/services/cache.py`.
    so every change to a user's authorisation must, **after its database commit**, call
    `disconnect_user_sockets(user_id)`:
 
-   | Event (future endpoint) | Before the call | Effect after reconnect |
+   | Event (logout done, others future) | Before the call | Effect after reconnect |
    |---|---|---|
    | Logout | `revoke_token(jti, exp)` | token refused; client becomes anonymous once it drops the token |
    | Account deleted (R12) | row deleted | token refused (user no longer exists) |
@@ -177,6 +182,16 @@ All key names and TTLs are centralised in `engine/app/services/cache.py`.
    socket; the worker can trigger it too via `disconnect_user_sockets(uid, sio=emitter())`.
    The client reconnects automatically after such a server-initiated disconnect
    (`client/src/api/socket.js`) and calls `reconnectSocket()` after login/logout.
+
+5. Socket.IO ignores a disconnect request for a socket whose connect handler is still running,
+   and a token can expire while a socket is open. One background thread per authenticated socket
+   (`realtime._supervise`) covers both: once the connection is established it repeats step 2 and
+   disconnects the socket if the result differs (or cannot be verified); later it disconnects the
+   socket when the token expires. A connection still pending after 10 s, or at token expiry, loses
+   its rooms immediately and is disconnected once it completes; the client then reconnects. This
+   relies on library behaviour, so `python-socketio` is pinned. Each replica supervises only the sockets it holds, so this
+   needs no shared state and expiry works even while Redis is down. An idle thread per
+   authenticated socket is the price; gunicorn already spends one per WebSocket (D4).
 
 ### 3.9 Schema migrations (D11)
 
@@ -208,6 +223,56 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
    `docker compose run --rm migrate flask --app wsgi db stamp 9afd918dc71e`.
 4. `docker compose up -d`; `/api/health` must show `migrations: ok`.
 
+### 3.10 Authorising REST endpoints
+
+Helpers for every blueprint, in `engine/app/api/authorization.py` and `common.py`. The caller is
+verified with the same `authenticate_token()` as Socket.IO, and the role comes from the `users`
+row on every request: a role change or deletion applies to the next request, whatever the token
+says.
+
+| Helper | Use | Failure |
+|---|---|---|
+| `register_error_handlers(bp)` | once per blueprint; turns the errors below and Redis/SQL failures into `Error` bodies | — |
+| `@auth_required` | any signed-in user; caller in `g.identity` (`user_id`, `role`, `is_admin`) | 401, 503 |
+| `@roles_required(Role.X, ...)` | only the listed roles; includes `auth_required`, do not stack them | 401, 403, 503 |
+| `require_owner(row.author_id)` | inside the view, after loading the row: the caller must be that user | 403 |
+| `raise not_found()` / `raise forbidden()` | missing row / any other denied action | 404 / 403 |
+
+```python
+bp = Blueprint("locations", __name__)
+register_error_handlers(bp)
+
+
+@bp.post("")
+@roles_required(Role.AUTHOR)  # exactly the operation's x-roles
+def create_location():
+    location = Location(author_id=g.identity.user_id, ...)  # never an id from the request
+
+
+@bp.patch("/<int:location_id>")
+@roles_required(Role.AUTHOR)
+def update_location(location_id):
+    location = db.session.get(Location, location_id)
+    if location is None:
+        raise not_found()
+    require_owner(location.author_id)
+    ...
+
+
+@bp.get("/catches/<int:catch_id>")
+@roles_required(Role.READER, Role.AUTHOR)  # several roles
+def get_catch(catch_id): ...
+```
+
+- The route decorator goes first (on top). With the order reversed Flask registers the
+  unprotected function.
+- Roles are not ranked. An admin passes only where `Role.ADMIN` is listed, and `require_owner`
+  has no exception for admins: they cannot edit other people's locations or catches.
+- Code that changes a role or deletes a user still has to call `disconnect_user_sockets(user_id)`
+  after committing (§3.8). REST needs nothing extra.
+- When an operation is marked `implemented` in `docs/api/openapi.yaml`, the contract suite checks
+  that it answers 401 without a token and 403 for each role missing from its `x-roles`.
+
 ## 4. Failure handling
 
 | Failure | Behaviour |
@@ -215,7 +280,7 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
 | Weather API slow/down | 5 s timeout, circuit breaker in Redis, stale cache fallback, page still works (3.4) |
 | Worker down | Jobs stay queued in Redis and run when a worker returns; forecast scoring falls back to inline computation |
 | Mail server down | RQ job fails and is retried (3 retries with back-off); user action already committed |
-| Redis down | `/api/health` reports `degraded`; login fails closed (lockout cannot be verified); JWTs are rejected (blocklist cannot be checked); authenticated Socket.IO connections are refused; diagnostics pings return `503`; cache reads are treated as misses |
+| Redis down | `/api/health` reports `degraded`; login fails closed with `503` (lockout cannot be verified); so do protected endpoints (blocklist cannot be checked); authenticated Socket.IO connections are refused; diagnostics pings return `503`; cache reads are treated as misses |
 | Migration fails | `migrate` exits non-zero; Compose does not start `engine`/`worker`; the transaction is rolled back (PostgreSQL DDL is transactional) |
 | Invalid configuration | Engine, worker and `migrate` stop at start-up with a `ConfigError` listing the variable names (never values) |
 | PostgreSQL down | `/api/health` reports `degraded`; data endpoints return `503` |
@@ -229,15 +294,15 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
 | R2 | Engine is Flask, handles all REST, emits real-time events | Engine | REST, Socket.IO | — | scaffolded |
 | R3 | Relational DB (PostgreSQL/MySQL, not SQLite) via ORM | Database / Engine | SQLAlchemy + Alembic | PostgreSQL | models + initial migration done |
 | R4 | Redis as cache | Engine → Redis | redis-py | Redis | scaffolded (key registry) |
-| R5 | Login with email + password, JWT | Engine `api/auth` | REST | PostgreSQL, Redis | pending |
-| R6 | 3 failed logins → 15 min lockout (TTL key) | Engine `services/auth_guard` | — | Redis | pending (keys defined) |
-| R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | blocklist enforced for REST and Socket.IO, `revoke_token` + socket re-authorisation done; endpoint pending |
-| R8 | Registration with full profile; default role *reader* | Engine `api/auth` | REST | PostgreSQL `users` | model done, endpoint pending |
+| R5 | Login with email + password, JWT | Engine `api/auth` | REST | PostgreSQL, Redis | backend done (tested); client UI pending |
+| R6 | 3 failed logins → 15 min lockout (TTL key) | Engine `services/auth_guard` | — | Redis | backend done (tested, including parallel attempts) |
+| R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | backend done (tested): endpoint, blocklist for REST and Socket.IO, socket re-authorisation; client UI pending |
+| R8 | Registration with full profile; default role *reader* | Engine `api/auth` | REST | PostgreSQL `users` | backend done (tested); client UI pending |
 | R9 | Request author role; admin approves/rejects with reason | Engine `api/role_requests` | REST | PostgreSQL `role_requests` | model done, endpoint pending |
 | R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP | — | task done, trigger pending |
 | R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | room membership from DB role done, event pending |
 | R12 | Admin lists/deletes users | Engine `api/users` | REST | PostgreSQL | pending |
-| R13 | Edit own profile + profile picture | Engine `api/users` | REST (multipart) | PostgreSQL + uploads | pending |
+| R13 | Edit own profile + profile picture | Engine `api/users` | REST (multipart) | PostgreSQL + uploads | reading the own profile done; editing and picture pending |
 | R14 | Authors create locations (all listed fields, lat/lon ranges) | Engine `api/locations` | REST | PostgreSQL `locations` | model done, endpoint pending |
 | R15 | Only the author edits/deletes own location | Engine (authorization) | — | — | pending |
 | R16 | Rate 1–5, favourite, comment on locations | Engine | REST | PostgreSQL | models done, endpoints pending |
@@ -253,7 +318,7 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
 | R26 | Separate processes for scoring, PDF, e-mail | Worker | RQ over Redis | Redis | worker running; ping job verified |
 | R27 | Dockerise all components | `docker-compose.yml`, Dockerfiles | — | — | done |
 | R28 | Run across multiple machines | Stateless Engine + Redis message queue; configurable hosts via env | — | — | design ready; documented in README |
-| R29 | Client + server validation; hashed passwords | Client + Engine | — | — | pending |
+| R29 | Client + server validation; hashed passwords | Client + Engine | — | — | scrypt hashing and server validation done for registration and login; other endpoints and client validation pending |
 | R30 | Config in env vars; CORS limited to client URL | Engine `config.py` | — | `.env` | done; per-environment validation (`APP_ENV`, D16) |
 | R31 | Use a virtual environment | Engine | — | — | documented in README |
 | R32 | Optional cloud deployment (Render/Neon/Redis/Cloudinary) | Client on Vercel; Engine + worker container, `render.yaml` | — | — | deployed: client on Vercel, Engine/worker on Render Free with Neon and Render Key Value, auto-deploy after CI checks ([deployment-render.md](deployment-render.md), D18); health, database, migrations, Key Value, worker registration, CORS and Socket.IO verified in the cloud; Cloudinary uploads, Brevo delivery and job execution configured (D19), verified during KT1 |
@@ -268,7 +333,7 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
 | D4 | **gunicorn `gthread` + `simple-websocket`** instead of eventlet/gevent | eventlet is deprecated; threading mode is supported by Flask-SocketIO and avoids monkey-patching. One gunicorn worker per container (Socket.IO needs sticky sessions); scale by adding containers |
 | D5 | **RQ (Redis Queue)** worker processes | Satisfies "zasebni procesi/worker" with infrastructure we already need (Redis); simpler than Celery |
 | D6 | Redis as **Socket.IO message queue** | Lets the worker emit events and lets several Engine replicas on different machines share rooms |
-| D7 | **Flask-JWT-Extended**, access token only (60 min) | Simplest JWT setup with a built-in blocklist hook |
+| D7 | **Flask-JWT-Extended**, access token only, exactly 60 min (`config.ACCESS_TOKEN_LIFETIME`) | Simplest JWT setup with a built-in blocklist hook. The API contract fixes `expires_in` at 3600, so the lifetime is not configurable: `JWT_ACCESS_MINUTES` was removed, and start-up refuses any value other than 60 left in an old `.env` |
 | D8 | Circuit breaker implemented in-house (~60 lines), state in Redis | Small, explainable at the defense, shared across replicas |
 | D9 | **Open-Meteo** weather API | Free, no API key, has hourly pressure/wind |
 | D10 | **ReportLab** for PDF | Pure Python, no system dependencies |
@@ -291,7 +356,8 @@ engine/            Flask Engine + RQ worker (same image)
   app/
     api/           REST blueprints (one module per resource)
     models/        SQLAlchemy models (single source of schema)
-    services/      cache keys/TTL, circuit breaker, weather client, scoring, auth, schema,
+    services/      cache keys/TTL, circuit breaker, weather client, scoring, auth, login lockout,
+                   password hashing, schema,
                    image storage (local / Cloudinary)
     tasks/         RQ jobs executed by the worker process
     realtime.py    Socket.IO handlers, room naming, forced re-authorisation
@@ -311,7 +377,7 @@ render.yaml        Render Blueprint (demonstration deployment)
 
 ## 8. Pending work (after bootstrap)
 
-Everything marked *pending* in §5, in a suggested order: auth (R5–R8) → locations/ratings/
+Everything marked *pending* in §5, in a suggested order: auth UI (R5–R8; backend done) → locations/ratings/
 favourites/comments (R14–R16, R22) → catches + follow notifications (R17, R21) → role requests
 + admin (R9–R12) → forecast endpoint + UI (R18–R20) → author profile + caches (R23, R25) →
 PDF reports (R24) → validation polish and seed data for the defense.

@@ -1,6 +1,7 @@
 """Offline contract checks. Only the last tests exercise Flask routes."""
 
 import re
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import Mock
@@ -26,6 +27,7 @@ SPEC = yaml.load(Path(__file__).with_name("openapi.yaml").read_text("utf-8"), Lo
 SCHEMAS = SPEC["components"]["schemas"]
 OPS = [(path, verb, op) for path, item in SPEC["paths"].items() for verb, op in item.items()]
 LIVE = {"getHealth", "enqueuePing", "getPing"}
+AUTH = {"register", "login", "logout", "getProfile"}
 PUBLIC = LIVE | {
     "register",
     "login",
@@ -97,7 +99,7 @@ def test_operation(path, verb, op):
     assert op["summary"]
     assert op["description"]
     assert op["tags"]
-    assert op["x-implementation-status"] == ("implemented" if name in LIVE else "proposed")
+    assert op["x-implementation-status"] == ("implemented" if name in LIVE | AUTH else "proposed")
     assert op.get("x-development-only", False) == path.startswith("/system/")
     assert op["security"] == ([] if name in PUBLIC else [{"bearerAuth": []}])
     roles = set(op["x-roles"])
@@ -331,6 +333,126 @@ def test_diagnostic_failures(engine, monkeypatch):
     check_response(client.post(ping), "enqueuePing", 429)
     monkeypatch.setattr(system, "hit_rate_limit", Mock(side_effect=RedisError))
     check_response(client.post(ping), "enqueuePing", 503)
+
+
+@pytest.fixture
+def auth_engine(engine, monkeypatch):
+    """The real auth routes on fake Redis and a stand-in for the users table."""
+    from flask_jwt_extended import JWTManager
+
+    from app.api import auth, authorization, users
+    from app.services import auth as identity
+
+    engine.config.update(
+        JWT_SECRET_KEY="fixture-only" * 4, JWT_ACCESS_TOKEN_EXPIRES=timedelta(minutes=60)
+    )
+    JWTManager(engine)
+    store = fakeredis.FakeRedis(decode_responses=True)
+    for module in (auth, authorization):
+        monkeypatch.setattr(module, "get_redis", lambda: store)
+    monkeypatch.setattr(auth, "disconnect_user_sockets", lambda user_id: 0)
+    db = Mock()
+    rows = []
+
+    def insert():
+        user = db.session.add.call_args.args[0]
+        user.id, user.created_at = 1, datetime.now(UTC)
+        rows.append(user)
+
+    db.session.flush.side_effect = insert
+    db.session.scalar.side_effect = lambda _query: rows[0]
+    db.session.get.side_effect = lambda _model, _id: rows[0]
+    for module in (auth, users, identity):
+        monkeypatch.setattr(module, "db", db)
+    return engine, db, store
+
+
+def request_example(name):
+    return operation(name)["requestBody"]["content"]["application/json"]["example"]
+
+
+def test_auth_responses(auth_engine):
+    app, _, _ = auth_engine
+    client = app.test_client()
+    registration = request_example("register")
+    check_response(client.post("/api/auth/register", json=registration), "register", 201)
+    result = client.post("/api/auth/login", json=request_example("login"))
+    check_response(result, "login", 200)
+    headers = {"Authorization": "Bearer " + result.json["access_token"]}
+    check_response(client.get("/api/users/me", headers=headers), "getProfile", 200)
+    result = client.post("/api/auth/logout", headers=headers)
+    assert result.status_code == 204
+    assert not result.data
+    check_response(client.get("/api/users/me", headers=headers), "getProfile", 401)
+    check_response(client.post("/api/auth/logout", headers=headers), "logout", 401)
+
+
+def test_login_lock_response(auth_engine):
+    client = auth_engine[0].test_client()
+    client.post("/api/auth/register", json=request_example("register"))
+    attempt = {"email": "ana@example.org", "password": "wrong"}
+    for status in (401, 401, 429, 429):
+        result = client.post("/api/auth/login", json=attempt)
+        check_response(result, "login", status)
+    header = operation("login")["responses"]["429"]["headers"]["Retry-After"]
+    validator(header["schema"]).validate(int(result.headers["Retry-After"]))
+
+
+@pytest.mark.parametrize("name", ["register", "login"])
+def test_auth_input_errors(auth_engine, name):
+    client = auth_engine[0].test_client()
+    path = f"/api/auth/{name}"
+    check_response(client.post(path, data="{", content_type="application/json"), name, 400)
+    check_response(client.post(path, data="x"), name, 415)
+    check_response(client.post(path, json=[]), name, 422)
+    body = {**request_example(name), "role": "admin"}
+    result = client.post(path, json=body)
+    check_response(result, name, 422)
+    assert list(result.json["details"]) == ["role"]
+
+
+def test_auth_failures(auth_engine):
+    from psycopg.errors import UniqueViolation
+    from redis.exceptions import RedisError
+    from sqlalchemy.exc import IntegrityError, OperationalError
+
+    app, db, store = auth_engine
+    client = app.test_client()
+    registration = request_example("register")
+    client.post("/api/auth/register", json=registration)
+    token = client.post("/api/auth/login", json=request_example("login")).json["access_token"]
+    for error, status in [
+        (IntegrityError("", {}, UniqueViolation()), 409),
+        (OperationalError("", {}, Exception()), 503),
+    ]:
+        db.session.flush.side_effect = error
+        result = client.post("/api/auth/register", json=registration)
+        check_response(result, "register", status)
+    store.pttl = store.exists = Mock(side_effect=RedisError)
+    check_response(client.post("/api/auth/login", json=request_example("login")), "login", 503)
+    headers = {"Authorization": f"Bearer {token}"}
+    check_response(client.get("/api/users/me", headers=headers), "getProfile", 503)
+    check_response(client.post("/api/auth/logout", headers=headers), "logout", 503)
+
+
+def test_access_rules(auth_engine, monkeypatch):
+    """Every implemented protected operation enforces its documented security and x-roles."""
+    from app.api import authorization
+    from app.models import Role
+    from app.services.auth import Identity
+
+    client = auth_engine[0].test_client()
+    for path, verb, op in OPS:
+        if op["x-implementation-status"] != "implemented" or not op["security"]:
+            continue
+        url = "/api" + re.sub(r"\{\w+\}", "1", path)
+        check_response(client.open(url, method=verb), op["operationId"], 401)
+        for role in set(Role) - {Role(name) for name in op["x-roles"]}:
+            caller = Identity(user_id=1, role=role)
+            with monkeypatch.context() as patch:
+                patch.setattr(authorization, "authenticate_token", lambda *_, c=caller: c)
+                result = client.open(url, method=verb, headers={"Authorization": "Bearer x"})
+            check_response(result, op["operationId"], 403)
 
 
 def test_diagnostics_disabled():

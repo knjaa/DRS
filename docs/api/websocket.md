@@ -66,8 +66,8 @@ client requirements for review, beyond the existing reconnect wrapper.
 ## Rooms and reauthorization
 
 The server assigns membership on successful authentication. Removal below describes
-the required integration with future REST handlers. Current code does not watch database
-changes or automatically invoke the disconnect helper on writes. IDs in room names are
+the required integration with REST handlers. The logout endpoint performs it. Other writes
+are still future work, and nothing watches the database for changes. IDs in room names are
 positive decimal representations of REST integer IDs. No client-selected join or
 leave event exists. A connection also has a private SID destination managed by Socket.IO.
 
@@ -91,15 +91,19 @@ active socket. The helper ignores inactive sockets. Explicitly connect when need
 Guard against a server disconnect racing local token removal. Never retry a revoked
 token indefinitely. Refresh REST state only for the newly verified identity.
 
-**Current limits.** D7 sets a 60-minute access lifetime. No timer in the current
-handler disconnects a live socket at expiry. The Redis SID set expires 24 hours after
-the last authenticated connect for that user, independently of JWT expiry. Disconnect
-cleanup suppresses Redis errors. Expiry or Redis loss can also leave live sockets
-untracked. Forced disconnect propagates Redis failures and may only partly complete.
+**Server enforcement.** The replica holding an authenticated socket repeats the full
+authorization right after the connection is established and disconnects the socket if the
+token, account, role or follows changed while it was connecting. It also disconnects the
+socket when its token expires (60 minutes, D7). Both arrive as `io server disconnect`. The
+reconnect with an expired token is refused with `unauthorized`, so request login then.
+
+**Current limits.** Forced disconnect finds sockets through the Redis SID set. Redis loss
+leaves live sockets untracked, and then only token expiry ends them. Disconnect
+cleanup suppresses Redis errors. Forced disconnect propagates Redis failures and may only
+partly complete.
 A completed database commit remains committed. Record the refresh failure, retry
 with bounds and withhold private delivery if current access cannot be established.
-For review, enforce expiry server-side, reconcile long-lived SID tracking and recheck
-eligibility before sensitive delivery. These guarantees are still missing.
+For review, recheck eligibility before sensitive delivery. This guarantee is still missing.
 
 ### Follow changes and races (proposal)
 
@@ -222,7 +226,7 @@ After reconnection install no duplicate listeners. Fetch authorized REST snapsho
 including subsequent pages as needed, and refresh again if events arrived during
 the fetch. REST state wins over stale or reordered messages.
 
-Open decisions include strict auth input, expiry enforcement, revocation failure
+Open decisions include strict auth input, revocation failure
 handling, follow transition ordering, creator self-notifications, payload projections,
 report routing and retention, and retry limits. Review with auth, location, report
 and client owners before implementing. See [validation instructions](README.md#run-the-checks).

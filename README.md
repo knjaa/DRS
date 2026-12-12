@@ -26,13 +26,15 @@ This branch is the **architecture bootstrap**. What runs today:
   Engine and worker start;
 - Socket.IO connections are authenticated against the JWT blocklist and the current database
   role (anonymous connections stay allowed for public events);
+- authentication API: `POST /api/auth/register`, `/login` (lockout after three failures) and
+  `/logout`, `GET /api/users/me` (contract: [docs/api](docs/api/README.md)); no UI yet;
 - `POST /api/system/ping` shows the Client → Engine → Redis queue → Worker → Socket.IO → Client
   round trip (template for e-mail, PDF and scoring jobs);
 - unit-tested circuit breaker, weather client with stale-cache fallback and initial
   favourability scoring.
 
-Feature endpoints and UI (auth, users, locations, catches, comments, forecast page, admin,
-PDF reports) are **pending** — see the status column in
+The remaining feature endpoints and UI (auth UI, users, locations, catches, comments,
+forecast page, admin, PDF reports) are **pending** — see the status column in
 [docs/architecture.md §5](docs/architecture.md#5-requirement--component-map) and the order in §8.
 
 ## Prerequisites
