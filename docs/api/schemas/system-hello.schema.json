@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "system:hello",
+  "x-implementation-status": "implemented",
+  "x-development-only": false,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "sid",
+    "authenticated"
+  ],
+  "properties": {
+    "sid": {
+      "type": "string",
+      "minLength": 1
+    },
+    "authenticated": {
+      "type": "boolean"
+    }
+  },
+  "examples": [
+    {
+      "sid": "example-session-id",
+      "authenticated": false
+    }
+  ]
+}

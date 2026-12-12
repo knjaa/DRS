@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "system:pong",
+  "x-implementation-status": "implemented",
+  "x-development-only": true,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "pong",
+    "worker_pid",
+    "worker_host"
+  ],
+  "properties": {
+    "pong": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{8}$",
+      "maxLength": 8
+    },
+    "worker_pid": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "worker_host": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "examples": [
+    {
+      "pong": "a1b2c3d4",
+      "worker_pid": 7,
+      "worker_host": "example-worker"
+    }
+  ]
+}

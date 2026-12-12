@@ -1,0 +1,3201 @@
+openapi: "3.1.0"
+info:
+  title: "DRS Fishing Platform REST API"
+  version: "0.1.0"
+  description: "Client to Engine contract for review. Proposed operations are drafts. For protected calls verify the access JWT and blocklist, resolve the current user and roles from the database, then enforce ownership. Empty x-roles means public. Never trust caller-supplied identity. Use UTC timestamps and local calendar dates. Multipart arrays use repeated fields."
+servers:
+  -
+    url: "/api"
+tags:
+  -
+    name: "Authentication"
+  -
+    name: "Users"
+  -
+    name: "Role requests"
+  -
+    name: "Locations"
+  -
+    name: "Subscriptions"
+  -
+    name: "Comments"
+  -
+    name: "Catches"
+  -
+    name: "Forecast"
+  -
+    name: "Authors"
+  -
+    name: "Administration"
+  -
+    name: "Health"
+  -
+    name: "Diagnostics"
+paths:
+  /auth/register:
+    post:
+      tags: ["Authentication"]
+      operationId: "register"
+      summary: "Register a reader"
+      description: "Hash the password. Assign reader on the server. Reject role and identity fields. Birth date must be in the past."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      responses:
+        "201":
+          description: "Resource created."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/UserPrivate"}
+                  -
+                    properties:
+                      role:
+                        const: "reader"
+              example:
+                id: 1
+                first_name: "Ana"
+                last_name: "Ivic"
+                avatar_url: null
+                email: "ana@example.org"
+                date_of_birth: "1999-01-09"
+                gender: "female"
+                country: "Serbia"
+                street: "River Lane"
+                street_number: "3A"
+                role: "reader"
+                created_at: "2026-10-01T08:00:00Z"
+        "400": {"$ref":"#/components/responses/Error400"}
+        "409":
+          description: "Email already registered."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "conflict"
+              example:
+                error: "Email already registered."
+                code: "conflict"
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/Registration"}
+            example:
+              first_name: "Ana"
+              last_name: "Ivic"
+              email: "ana@example.org"
+              date_of_birth: "1999-01-09"
+              gender: "female"
+              country: "Serbia"
+              street: "River Lane"
+              street_number: "3A"
+              password: "example-only-123"
+  /auth/login:
+    post:
+      tags: ["Authentication"]
+      operationId: "login"
+      summary: "Issue a 60-minute access JWT"
+      description: "Count unknown emails and wrong passwords alike in Redis for 15 minutes. The third failure locks login for 900 seconds. Return the remaining lock TTL in Retry-After. Clear failures on success. JWT sub is the decimal user ID string. No refresh token."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Token"}
+              example:
+                access_token: "example.jwt.placeholder"
+                token_type: "Bearer"
+                expires_in: 3600
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401":
+          description: "Incorrect email or password."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "unauthorized"
+              example:
+                error: "Incorrect email or password."
+                code: "unauthorized"
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "429":
+          description: "Three failed attempts or an active login lock."
+          headers:
+            Retry-After:
+              description: "Seconds to wait before retrying."
+              required: true
+              schema:
+                type: "integer"
+                minimum: 1
+                maximum: 2147483647
+              example: 15
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "login_locked"
+              example:
+                error: "Three failed attempts or an active login lock."
+                code: "login_locked"
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/Login"}
+            example:
+              email: "ana@example.org"
+              password: "example-only-123"
+  /auth/logout:
+    post:
+      tags: ["Authentication"]
+      operationId: "logout"
+      summary: "Revoke the current JWT"
+      description: "Blocklist this token until expiry, then disconnect this user’s sockets. Clear the client token and reconnect anonymously."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author","admin"]
+      responses:
+        "204":
+          description: "Change completed. No response body."
+        "401": {"$ref":"#/components/responses/Error401"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /users/me:
+    get:
+      tags: ["Users"]
+      operationId: "getProfile"
+      summary: "Read my profile"
+      description: "Return only the authenticated account."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author","admin"]
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/UserPrivate"}
+              example:
+                id: 1
+                first_name: "Ana"
+                last_name: "Ivic"
+                avatar_url: null
+                email: "ana@example.org"
+                date_of_birth: "1999-01-09"
+                gender: "female"
+                country: "Serbia"
+                street: "River Lane"
+                street_number: "3A"
+                role: "reader"
+                created_at: "2026-10-01T08:00:00Z"
+        "401": {"$ref":"#/components/responses/Error401"}
+        "503": {"$ref":"#/components/responses/Error503"}
+    patch:
+      tags: ["Users"]
+      operationId: "updateProfile"
+      summary: "Edit my profile"
+      description: "Edit only the caller’s personal fields. Reject role changes and future or current birth dates. Refresh cached author details."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/UserPrivate"}
+              example:
+                id: 1
+                first_name: "Ana"
+                last_name: "Ivic"
+                avatar_url: null
+                email: "ana@example.org"
+                date_of_birth: "1999-01-09"
+                gender: "female"
+                country: "Serbia"
+                street: "River Lane"
+                street_number: "5"
+                role: "reader"
+                created_at: "2026-10-01T08:00:00Z"
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "409":
+          description: "Email belongs to another account."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "conflict"
+              example:
+                error: "Email belongs to another account."
+                code: "conflict"
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/ProfilePatch"}
+            example:
+              street_number: "5"
+  /users/me/avatar:
+    put:
+      tags: ["Users"]
+      operationId: "replaceAvatar"
+      summary: "Upload my profile picture"
+      description: "Replace only the caller’s avatar using validated file bytes and a server-generated storage key."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/UserPrivate"}
+                  -
+                    properties:
+                      avatar_url:
+                        type: "string"
+              example:
+                id: 1
+                first_name: "Ana"
+                last_name: "Ivic"
+                avatar_url: "/uploads/avatar.png"
+                email: "ana@example.org"
+                date_of_birth: "1999-01-09"
+                gender: "female"
+                country: "Serbia"
+                street: "River Lane"
+                street_number: "3A"
+                role: "reader"
+                created_at: "2026-10-01T08:00:00Z"
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "413": {"$ref":"#/components/responses/Error413"}
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {"$ref":"#/components/schemas/Avatar"}
+            example:
+              image: "avatar.png"
+            encoding:
+              image:
+                contentType: "image/jpeg, image/png, image/webp"
+  /users:
+    get:
+      tags: ["Users"]
+      operationId: "listUsers"
+      summary: "List accounts"
+      description: "List all accounts by ascending ID. Exclude birth date and address."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["admin"]
+      parameters:
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/UserAdminPage"}
+              example:
+                items:
+                  -
+                    id: 1
+                    first_name: "Ana"
+                    last_name: "Ivic"
+                    avatar_url: null
+                    email: "ana@example.org"
+                    role: "reader"
+                    created_at: "2026-10-01T08:00:00Z"
+                page: 1
+                page_size: 20
+                total: 1
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /users/{user_id}:
+    delete:
+      tags: ["Users"]
+      operationId: "deleteUser"
+      summary: "Delete an account"
+      description: "Delete the selected account and cascading rows including owned locations and dependent catches. Invalidate rankings and disconnect the deleted user after commit."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["admin"]
+      parameters:
+        - {"$ref":"#/components/parameters/user_id"}
+      responses:
+        "204":
+          description: "Change completed. No response body."
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /role-requests:
+    post:
+      tags: ["Role requests"]
+      operationId: "requestAuthor"
+      summary: "Request author status"
+      description: "Create a pending request for the caller. Notify admins via role_request:new after commit."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader"]
+      responses:
+        "201":
+          description: "Resource created."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/RoleRequest"}
+                  -
+                    properties:
+                      status:
+                        const: "pending"
+              example:
+                id: 2
+                user_id: 1
+                status: "pending"
+                created_at: "2026-10-01T08:00:00Z"
+                decided_at: null
+                rejection_reason: null
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "409":
+          description: "A pending request already exists."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "conflict"
+              example:
+                error: "A pending request already exists."
+                code: "conflict"
+        "503": {"$ref":"#/components/responses/Error503"}
+    get:
+      tags: ["Role requests"]
+      operationId: "listRoleRequests"
+      summary: "List author requests"
+      description: "Newest requests first. Filter by decision state."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["admin"]
+      parameters:
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+        - {"$ref":"#/components/parameters/status"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/RoleRequestPage"}
+              example:
+                items:
+                  -
+                    id: 2
+                    user_id: 1
+                    status: "pending"
+                    created_at: "2026-10-01T08:00:00Z"
+                    decided_at: null
+                    rejection_reason: null
+                page: 1
+                page_size: 20
+                total: 1
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /role-requests/me:
+    get:
+      tags: ["Role requests"]
+      operationId: "myRoleRequests"
+      summary: "List my author requests"
+      description: "Return only the caller’s requests, newest first."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/RoleRequestPage"}
+              example:
+                items:
+                  -
+                    id: 2
+                    user_id: 1
+                    status: "pending"
+                    created_at: "2026-10-01T08:00:00Z"
+                    decided_at: null
+                    rejection_reason: null
+                page: 1
+                page_size: 20
+                total: 1
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /role-requests/{request_id}:
+    patch:
+      tags: ["Role requests"]
+      operationId: "decideRoleRequest"
+      summary: "Approve or reject a pending request"
+      description: "Require a nonblank reason only for rejection. Atomically update the request and grant author on approval. After commit disconnect sockets for changed roles and enqueue an email with the decision and any reason."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["admin"]
+      parameters:
+        - {"$ref":"#/components/parameters/request_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/RoleRequest"}
+                  -
+                    properties:
+                      status:
+                        enum: ["approved","rejected"]
+              example:
+                id: 2
+                user_id: 1
+                status: "rejected"
+                created_at: "2026-10-01T08:00:00Z"
+                decided_at: "2026-10-02T08:00:00Z"
+                rejection_reason: "Missing supporting details"
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "409":
+          description: "The request was already decided."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "conflict"
+              example:
+                error: "The request was already decided."
+                code: "conflict"
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/Decision"}
+            example:
+              status: "rejected"
+              rejection_reason: "Missing supporting details"
+  /locations:
+    get:
+      tags: ["Locations"]
+      operationId: "listLocations"
+      summary: "Browse and search locations"
+      description: "Combine filters with AND. Species matches target fish. Cache the popular ranking for 10 minutes. Unrated locations sort last by rating."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      parameters:
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+        - {"$ref":"#/components/parameters/q"}
+        - {"$ref":"#/components/parameters/water_type"}
+        - {"$ref":"#/components/parameters/difficulty"}
+        - {"$ref":"#/components/parameters/species"}
+        - {"$ref":"#/components/parameters/sort"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/LocationPage"}
+              example:
+                items:
+                  -
+                    id: 3
+                    author_id: 4
+                    name: "Danube bend"
+                    latitude: 45.25
+                    longitude: 19.85
+                    water_type: "river"
+                    target_fish: ["carp"]
+                    season: "summer"
+                    time_of_day: "dawn"
+                    trip_duration: "3 hours"
+                    difficulty: "beginner"
+                    recommended_anglers: 2
+                    equipment: "Rod and corn"
+                    technique_steps: "Cast near the reeds"
+                    tags: ["free"]
+                    image_url: "/uploads/shore.jpg"
+                    created_at: "2026-10-01T08:00:00Z"
+                    updated_at: null
+                    average_rating: 4
+                    favorite_count: 2
+                page: 1
+                page_size: 20
+                total: 1
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+    post:
+      tags: ["Locations"]
+      operationId: "createLocation"
+      summary: "Publish a location"
+      description: "Take author_id from the caller. Include at least one species and an image. Invalidate popular locations and top authors after commit."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["author"]
+      responses:
+        "201":
+          description: "Resource created."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Location"}
+                  -
+                    properties:
+                      image_url:
+                        type: "string"
+              example:
+                id: 3
+                author_id: 4
+                name: "Danube bend"
+                latitude: 45.25
+                longitude: 19.85
+                water_type: "river"
+                target_fish: ["carp"]
+                season: "summer"
+                time_of_day: "dawn"
+                trip_duration: "3 hours"
+                difficulty: "beginner"
+                recommended_anglers: 2
+                equipment: "Rod and corn"
+                technique_steps: "Cast near the reeds"
+                tags: ["free"]
+                image_url: "/uploads/shore.jpg"
+                created_at: "2026-10-01T08:00:00Z"
+                updated_at: null
+                average_rating: 4
+                favorite_count: 2
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "413": {"$ref":"#/components/responses/Error413"}
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {"$ref":"#/components/schemas/LocationCreate"}
+            example:
+              name: "Danube bend"
+              latitude: 45.25
+              longitude: 19.85
+              water_type: "river"
+              target_fish: ["carp"]
+              season: "summer"
+              time_of_day: "dawn"
+              trip_duration: "3 hours"
+              difficulty: "beginner"
+              recommended_anglers: 2
+              equipment: "Rod and corn"
+              technique_steps: "Cast near the reeds"
+              tags: ["free"]
+              image: "shore.jpg"
+            encoding:
+              image:
+                contentType: "image/jpeg, image/png, image/webp"
+              tags:
+                style: "form"
+                explode: true
+              target_fish:
+                style: "form"
+                explode: true
+  /locations/{location_id}:
+    get:
+      tags: ["Locations"]
+      operationId: "getLocation"
+      summary: "Read a location"
+      description: "Return the published location and rating summary."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Location"}
+              example:
+                id: 3
+                author_id: 4
+                name: "Danube bend"
+                latitude: 45.25
+                longitude: 19.85
+                water_type: "river"
+                target_fish: ["carp"]
+                season: "summer"
+                time_of_day: "dawn"
+                trip_duration: "3 hours"
+                difficulty: "beginner"
+                recommended_anglers: 2
+                equipment: "Rod and corn"
+                technique_steps: "Cast near the reeds"
+                tags: ["free"]
+                image_url: "/uploads/shore.jpg"
+                created_at: "2026-10-01T08:00:00Z"
+                updated_at: null
+                average_rating: 4
+                favorite_count: 2
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+    patch:
+      tags: ["Locations"]
+      operationId: "updateLocation"
+      summary: "Edit my location"
+      description: "Require author_id equal to the caller. Replace supplied fields only. Evict old weather data when coordinates change. Invalidate popular locations and top authors after commit."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["author"]
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Location"}
+              example:
+                id: 3
+                author_id: 4
+                name: "Danube east bend"
+                latitude: 45.25
+                longitude: 19.85
+                water_type: "river"
+                target_fish: ["carp"]
+                season: "summer"
+                time_of_day: "dawn"
+                trip_duration: "3 hours"
+                difficulty: "beginner"
+                recommended_anglers: 2
+                equipment: "Rod and corn"
+                technique_steps: "Cast near the reeds"
+                tags: ["free"]
+                image_url: "/uploads/shore.jpg"
+                created_at: "2026-10-01T08:00:00Z"
+                updated_at: "2026-10-02T08:00:00Z"
+                average_rating: 4
+                favorite_count: 2
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "413": {"$ref":"#/components/responses/Error413"}
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {"$ref":"#/components/schemas/LocationPatch"}
+            example:
+              name: "Danube east bend"
+            encoding:
+              image:
+                contentType: "image/jpeg, image/png, image/webp"
+              tags:
+                style: "form"
+                explode: true
+              target_fish:
+                style: "form"
+                explode: true
+    delete:
+      tags: ["Locations"]
+      operationId: "deleteLocation"
+      summary: "Remove my location"
+      description: "Require author_id equal to the caller. Cascade to related records including catches. Invalidate popular locations and top authors after commit."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["author"]
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "204":
+          description: "Change completed. No response body."
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /locations/{location_id}/rating:
+    put:
+      tags: ["Locations"]
+      operationId: "rateLocation"
+      summary: "Set my rating"
+      description: "Upsert one rating per caller and location. Reject the location owner. Invalidate popular locations and top authors after commit."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Rating"}
+              example:
+                value: 4
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403":
+          description: "Only readers and authors other than the location owner may rate."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "forbidden"
+              example:
+                error: "Only readers and authors other than the location owner may rate."
+                code: "forbidden"
+        "404": {"$ref":"#/components/responses/Error404"}
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/Rating"}
+            example:
+              value: 4
+  /users/me/favorites:
+    get:
+      tags: ["Subscriptions"]
+      operationId: "listFavorites"
+      summary: "List my favorites"
+      description: "Only the caller’s collection, newest membership first."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/LocationPage"}
+              example:
+                items:
+                  -
+                    id: 3
+                    author_id: 4
+                    name: "Danube bend"
+                    latitude: 45.25
+                    longitude: 19.85
+                    water_type: "river"
+                    target_fish: ["carp"]
+                    season: "summer"
+                    time_of_day: "dawn"
+                    trip_duration: "3 hours"
+                    difficulty: "beginner"
+                    recommended_anglers: 2
+                    equipment: "Rod and corn"
+                    technique_steps: "Cast near the reeds"
+                    tags: ["free"]
+                    image_url: "/uploads/shore.jpg"
+                    created_at: "2026-10-01T08:00:00Z"
+                    updated_at: null
+                    average_rating: 4
+                    favorite_count: 2
+                page: 1
+                page_size: 20
+                total: 1
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /locations/{location_id}/favorite:
+    put:
+      tags: ["Subscriptions"]
+      operationId: "addFavorite"
+      summary: "Add a favorite"
+      description: "Idempotently create only the caller’s favorite relation. Invalidate popular locations."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "204":
+          description: "Change completed. No response body."
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+    delete:
+      tags: ["Subscriptions"]
+      operationId: "removeFavorite"
+      summary: "Remove a favorite"
+      description: "Idempotently remove only the caller’s favorite relation. Invalidate popular locations."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "204":
+          description: "Change completed. No response body."
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /users/me/follows:
+    get:
+      tags: ["Subscriptions"]
+      operationId: "listFollows"
+      summary: "List my followed locations"
+      description: "Only the caller’s collection, newest membership first."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/LocationPage"}
+              example:
+                items:
+                  -
+                    id: 3
+                    author_id: 4
+                    name: "Danube bend"
+                    latitude: 45.25
+                    longitude: 19.85
+                    water_type: "river"
+                    target_fish: ["carp"]
+                    season: "summer"
+                    time_of_day: "dawn"
+                    trip_duration: "3 hours"
+                    difficulty: "beginner"
+                    recommended_anglers: 2
+                    equipment: "Rod and corn"
+                    technique_steps: "Cast near the reeds"
+                    tags: ["free"]
+                    image_url: "/uploads/shore.jpg"
+                    created_at: "2026-10-01T08:00:00Z"
+                    updated_at: null
+                    average_rating: 4
+                    favorite_count: 2
+                page: 1
+                page_size: 20
+                total: 1
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /locations/{location_id}/follow:
+    put:
+      tags: ["Subscriptions"]
+      operationId: "addFollow"
+      summary: "Add a follow"
+      description: "Idempotently create only the caller’s follow relation. Refresh membership for every active session after commit so only current followers receive catch:new."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "204":
+          description: "Change completed. No response body."
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+    delete:
+      tags: ["Subscriptions"]
+      operationId: "removeFollow"
+      summary: "Remove a follow"
+      description: "Idempotently remove only the caller’s follow relation. Refresh membership for every active session after commit so only current followers receive catch:new."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "204":
+          description: "Change completed. No response body."
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /locations/{location_id}/comments:
+    get:
+      tags: ["Comments"]
+      operationId: "listComments"
+      summary: "Read comments"
+      description: "Show comments for the location, newest first."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/CommentPage"}
+              example:
+                items:
+                  -
+                    id: 5
+                    user_id: 1
+                    location_id: 3
+                    created_at: "2026-10-01T08:00:00Z"
+                    image_url: null
+                    title: "Quiet spot"
+                    text: "Easy access from the bank."
+                page: 1
+                page_size: 20
+                total: 1
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+    post:
+      tags: ["Comments"]
+      operationId: "createComment"
+      summary: "Leave a comment"
+      description: "Use the caller as commenter. After commit enqueue email to the location author with commenter, location and text. Delivery failures do not roll back the comment."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "201":
+          description: "Resource created."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Comment"}
+              example:
+                id: 5
+                user_id: 1
+                location_id: 3
+                created_at: "2026-10-01T08:00:00Z"
+                image_url: null
+                title: "Quiet spot"
+                text: "Easy access from the bank."
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "413": {"$ref":"#/components/responses/Error413"}
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {"$ref":"#/components/schemas/CommentCreate"}
+            example:
+              title: "Quiet spot"
+              text: "Easy access from the bank."
+            encoding:
+              image:
+                contentType: "image/jpeg, image/png, image/webp"
+  /users/me/catches:
+    get:
+      tags: ["Catches"]
+      operationId: "myCatches"
+      summary: "Read my fishing log"
+      description: "Restrict to the caller. Sort by catch date descending, then ID ascending."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+        - {"$ref":"#/components/parameters/species"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/CatchPage"}
+              example:
+                items:
+                  -
+                    id: 5
+                    user_id: 1
+                    location_id: 3
+                    created_at: "2026-10-01T08:00:00Z"
+                    image_url: null
+                    species: "carp"
+                    weight_kg: 2.125
+                    length_cm: 45.5
+                    caught_on: "2026-09-30"
+                page: 1
+                page_size: 20
+                total: 1
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /locations/{location_id}/catches:
+    get:
+      tags: ["Catches"]
+      operationId: "listCatches"
+      summary: "Read catches at a location"
+      description: "Sort by catch date descending, then ID ascending."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+        - {"$ref":"#/components/parameters/species"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/CatchPage"}
+              example:
+                items:
+                  -
+                    id: 5
+                    user_id: 1
+                    location_id: 3
+                    created_at: "2026-10-01T08:00:00Z"
+                    image_url: null
+                    species: "carp"
+                    weight_kg: 2.125
+                    length_cm: 45.5
+                    caught_on: "2026-09-30"
+                page: 1
+                page_size: 20
+                total: 1
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+    post:
+      tags: ["Catches"]
+      operationId: "createCatch"
+      summary: "Log a catch"
+      description: "Assign the caller as owner. Reject future dates. Emit catch:new to current location followers only after commit. Refresh record and author aggregates after commit."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "201":
+          description: "Resource created."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Catch"}
+              example:
+                id: 5
+                user_id: 1
+                location_id: 3
+                created_at: "2026-10-01T08:00:00Z"
+                image_url: null
+                species: "carp"
+                weight_kg: 2.125
+                length_cm: 45.5
+                caught_on: "2026-09-30"
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "413": {"$ref":"#/components/responses/Error413"}
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {"$ref":"#/components/schemas/CatchCreate"}
+            example:
+              species: "carp"
+              weight_kg: 2.125
+              length_cm: 45.5
+              caught_on: "2026-09-30"
+            encoding:
+              image:
+                contentType: "image/jpeg, image/png, image/webp"
+  /locations/{location_id}/catches/record:
+    get:
+      tags: ["Catches"]
+      operationId: "getRecord"
+      summary: "Find the heaviest catch"
+      description: "Break weight ties by smallest ID. Return a null record for an empty log."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Record"}
+              example:
+                record:
+                  id: 5
+                  user_id: 1
+                  location_id: 3
+                  created_at: "2026-10-01T08:00:00Z"
+                  image_url: null
+                  species: "carp"
+                  weight_kg: 2.125
+                  length_cm: 45.5
+                  caught_on: "2026-09-30"
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /catches/{catch_id}:
+    get:
+      tags: ["Catches"]
+      operationId: "getCatch"
+      summary: "Read my catch"
+      description: "Require user_id equal to the caller for the individual log entry."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/catch_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Catch"}
+              example:
+                id: 5
+                user_id: 1
+                location_id: 3
+                created_at: "2026-10-01T08:00:00Z"
+                image_url: null
+                species: "carp"
+                weight_kg: 2.125
+                length_cm: 45.5
+                caught_on: "2026-09-30"
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+    patch:
+      tags: ["Catches"]
+      operationId: "updateCatch"
+      summary: "Edit my catch"
+      description: "Require user_id equal to the caller. Reject future dates and changes of location. Refresh record and author aggregates after commit."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/catch_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Catch"}
+              example:
+                id: 5
+                user_id: 1
+                location_id: 3
+                created_at: "2026-10-01T08:00:00Z"
+                image_url: null
+                species: "carp"
+                weight_kg: 2.25
+                length_cm: 45.5
+                caught_on: "2026-09-30"
+        "400": {"$ref":"#/components/responses/Error400"}
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "413": {"$ref":"#/components/responses/Error413"}
+        "415": {"$ref":"#/components/responses/Error415"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {"$ref":"#/components/schemas/CatchPatch"}
+            example:
+              weight_kg: 2.25
+            encoding:
+              image:
+                contentType: "image/jpeg, image/png, image/webp"
+    delete:
+      tags: ["Catches"]
+      operationId: "deleteCatch"
+      summary: "Delete my catch"
+      description: "Require user_id equal to the caller. Refresh record and author aggregates after commit."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["reader","author"]
+      parameters:
+        - {"$ref":"#/components/parameters/catch_id"}
+      responses:
+        "204":
+          description: "Change completed. No response body."
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /locations/{location_id}/forecast:
+    get:
+      tags: ["Forecast"]
+      operationId: "getForecast"
+      summary: "Read five days of weather and fishing scores"
+      description: "Fetch by location coordinates through Engine. Cache for 30 minutes. On timeout (5 seconds) or open circuit (three failures, 60 seconds), use the last snapshot for up to seven days or return unavailable with HTTP 200. Wait briefly for RQ scoring then compute inline on timeout. No client polling. Keep the location usable."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      parameters:
+        - {"$ref":"#/components/parameters/location_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Forecast"}
+              examples:
+                fresh:
+                  value:
+                    available: true
+                    stale: false
+                    note: null
+                    days:
+                      -
+                        date: "2026-10-01"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                      -
+                        date: "2026-10-02"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                      -
+                        date: "2026-10-03"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                      -
+                        date: "2026-10-04"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                      -
+                        date: "2026-10-05"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                stale:
+                  value:
+                    available: true
+                    stale: true
+                    note: "Last known data may be outdated."
+                    days:
+                      -
+                        date: "2026-10-01"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                      -
+                        date: "2026-10-02"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                      -
+                        date: "2026-10-03"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                      -
+                        date: "2026-10-04"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                      -
+                        date: "2026-10-05"
+                        temp_min: 14
+                        temp_max: 22
+                        wind_speed_max: 10
+                        wind_direction: 90
+                        pressure_mean: 1015
+                        pressure_change: 0
+                        precipitation: 0
+                        score: 100
+                        category: "favourable"
+                        recommendation: "Great day for fishing - stable conditions, go early or at dusk."
+                unavailable:
+                  value:
+                    available: false
+                    stale: false
+                    note: "Forecast is currently unavailable."
+                    days: []
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /authors:
+    get:
+      tags: ["Authors"]
+      operationId: "rankAuthors"
+      summary: "Browse ranked authors"
+      description: "Rank by mean of rated location means descending, then author ID ascending. Exclude unrated authors. Cache ranking for 10 minutes."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      parameters:
+        - {"$ref":"#/components/parameters/page"}
+        - {"$ref":"#/components/parameters/page_size"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/AuthorPage"}
+              example:
+                items:
+                  -
+                    id: 4
+                    first_name: "Ana"
+                    last_name: "Ivic"
+                    avatar_url: null
+                    created_at: "2026-10-01T08:00:00Z"
+                    location_count: 1
+                    average_rating: 4
+                page: 1
+                page_size: 20
+                total: 1
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /authors/{author_id}:
+    get:
+      tags: ["Authors"]
+      operationId: "getAuthor"
+      summary: "Read a public author profile"
+      description: "Return all published locations, membership date, average rating and the author’s heaviest personal catch. Use null for missing rating or catch. Omit address, birth date and email."
+      x-implementation-status: "proposed"
+      security: []
+      x-roles: []
+      parameters:
+        - {"$ref":"#/components/parameters/author_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/AuthorProfile"}
+              example:
+                id: 4
+                first_name: "Ana"
+                last_name: "Ivic"
+                avatar_url: null
+                created_at: "2026-10-01T08:00:00Z"
+                location_count: 1
+                average_rating: 4
+                largest_catch: null
+                locations:
+                  -
+                    id: 3
+                    author_id: 4
+                    name: "Danube bend"
+                    latitude: 45.25
+                    longitude: 19.85
+                    water_type: "river"
+                    target_fish: ["carp"]
+                    season: "summer"
+                    time_of_day: "dawn"
+                    trip_duration: "3 hours"
+                    difficulty: "beginner"
+                    recommended_anglers: 2
+                    equipment: "Rod and corn"
+                    technique_steps: "Cast near the reeds"
+                    tags: ["free"]
+                    image_url: "/uploads/shore.jpg"
+                    created_at: "2026-10-01T08:00:00Z"
+                    updated_at: null
+                    average_rating: 4
+                    favorite_count: 2
+        "404": {"$ref":"#/components/responses/Error404"}
+        "422": {"$ref":"#/components/responses/Error422"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /admin/statistics:
+    get:
+      tags: ["Administration"]
+      operationId: "getStatistics"
+      summary: "Read platform totals"
+      description: "Count readers and authors separately. Their sum excludes admins. Count all locations."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["admin"]
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Statistics"}
+              example:
+                readers: 8
+                authors: 2
+                total_users: 10
+                total_locations: 6
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /reports:
+    post:
+      tags: ["Administration"]
+      operationId: "createReport"
+      summary: "Queue a PDF report"
+      description: "Enqueue ReportLab generation in RQ for the requesting administrator. Include the top five authors, most caught species (alphabetical tie break) and total catches. Rank by mean of rated location means descending, then author ID ascending. Exclude unrated authors. Poll the report URL after Retry-After or on report:ready."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["admin"]
+      responses:
+        "202":
+          description: "Job accepted."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/ReportPending"}
+              example:
+                job_id: "6a518a4f-008a-44b2-af02-ce010d165896"
+                status: "queued"
+          headers:
+            Retry-After:
+              description: "Seconds to wait before retrying."
+              required: true
+              schema:
+                type: "integer"
+                minimum: 1
+                maximum: 2147483647
+              example: 15
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403": {"$ref":"#/components/responses/Error403"}
+        "503": {"$ref":"#/components/responses/Error503"}
+  /reports/{job_id}:
+    get:
+      tags: ["Administration"]
+      operationId: "getReport"
+      summary: "Check progress or download a PDF"
+      description: "Verify both current admin role and job owner before returning any state. Only report jobs qualify. Poll 202 with bounded backoff. Stop on completion or terminal error. Retain files for five minutes after completion. A restart may remove the file earlier. Request a new report after loss."
+      x-implementation-status: "proposed"
+      security:
+        -
+          bearerAuth: []
+      x-roles: ["admin"]
+      parameters:
+        - {"$ref":"#/components/parameters/job_id"}
+      responses:
+        "200":
+          description: "Completed report. Save as a binary file."
+          headers:
+            Content-Disposition:
+              required: true
+              schema:
+                type: "string"
+                minLength: 1
+              example: "attachment; filename=\"fishing-report.pdf\""
+          content:
+            application/pdf:
+              schema:
+                type: "string"
+                format: "binary"
+              example: "%PDF-1.7 ... %%EOF"
+        "202":
+          description: "Still queued or running. Poll again after the indicated delay."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/ReportPending"}
+              example:
+                job_id: "6a518a4f-008a-44b2-af02-ce010d165896"
+                status: "queued"
+          headers:
+            Retry-After:
+              description: "Seconds to wait before retrying."
+              required: true
+              schema:
+                type: "integer"
+                minimum: 1
+                maximum: 2147483647
+              example: 15
+        "401": {"$ref":"#/components/responses/Error401"}
+        "403":
+          description: "Caller is not the requesting administrator."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "forbidden"
+              example:
+                error: "Caller is not the requesting administrator."
+                code: "forbidden"
+        "404":
+          description: "Unknown job, expired metadata or unrelated job type."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "not_found"
+              example:
+                error: "Unknown job, expired metadata or unrelated job type."
+                code: "not_found"
+        "410":
+          description: "Known report expired or its file was lost."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "report_expired"
+              example:
+                error: "Known report expired or its file was lost."
+                code: "report_expired"
+        "422": {"$ref":"#/components/responses/Error422"}
+        "500":
+          description: "Report generation failed. Stop polling."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "report_failed"
+              example:
+                error: "Report generation failed. Stop polling."
+                code: "report_failed"
+        "503": {"$ref":"#/components/responses/Error503"}
+  /health:
+    get:
+      tags: ["Health"]
+      operationId: "getHealth"
+      summary: "Check Engine dependencies"
+      description: "SELECT 1, Alembic head comparison and Redis PING determine status. Worker registration count falls back to zero on error and never gates HTTP status. No job execution or revision guarantee."
+      x-implementation-status: "implemented"
+      security: []
+      x-roles: []
+      responses:
+        "200":
+          description: "Database, migrations and Redis are healthy regardless of worker count."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Healthy"}
+              example:
+                status: "ok"
+                checks:
+                  database: "ok"
+                  migrations: "ok"
+                  redis: "ok"
+                  workers: 0
+        "503":
+          description: "A dependency failed or migrations are pending."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/Degraded"}
+              example:
+                status: "degraded"
+                checks:
+                  database: "ok"
+                  migrations: "pending"
+                  redis: "ok"
+                  workers: 0
+  /system/ping:
+    post:
+      tags: ["Diagnostics"]
+      operationId: "enqueuePing"
+      summary: "Enqueue a diagnostic ping"
+      description: "Development only by default. Disabled in production unless explicitly enabled. Missing, null or unparseable JSON is treated as an empty object. Optionally emit system:pong to sid. Queue TTL 60 seconds, result TTL 300 seconds. No guarantee of a structured response on enqueue failure. Limit 30 requests per 60 seconds across replicas. A 503 indicates Redis failure during rate limiting."
+      x-implementation-status: "implemented"
+      x-development-only: true
+      security: []
+      x-roles: []
+      responses:
+        "202":
+          description: "Diagnostic ping accepted."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/PingAccepted"}
+              example:
+                job_id: "6a518a4f-008a-44b2-af02-ce010d165896"
+                nonce: "abcdef12"
+        "400":
+          description: "Non-object body or invalid non-null sid."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/DiagnosticError"}
+                  -
+                    properties:
+                      error:
+                        enum: ["invalid sid","body must be a JSON object"]
+              example:
+                error: "invalid sid"
+        "429":
+          description: "too many ping requests"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/DiagnosticError"}
+                  -
+                    properties:
+                      error:
+                        enum: ["too many ping requests"]
+              example:
+                error: "too many ping requests"
+        "503":
+          description: "queue unavailable"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/DiagnosticError"}
+                  -
+                    properties:
+                      error:
+                        enum: ["queue unavailable"]
+              example:
+                error: "queue unavailable"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - {"$ref":"#/components/schemas/Ping"}
+                -
+                  type: "null"
+            example:
+              sid: "example_42"
+  /system/jobs/{job_id}:
+    get:
+      tags: ["Diagnostics"]
+      operationId: "getPing"
+      summary: "Inspect a diagnostic ping"
+      description: "Development only by default. Disabled in production unless explicitly enabled. Ping jobs only. Result may be null until completion. Never use for business jobs or expose worker metadata outside diagnostics."
+      x-implementation-status: "implemented"
+      x-development-only: true
+      security: []
+      x-roles: []
+      parameters:
+        - {"$ref":"#/components/parameters/job_id"}
+      responses:
+        "200":
+          description: "Requested representation returned."
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/PingStatus"}
+              example:
+                job_id: "6a518a4f-008a-44b2-af02-ce010d165896"
+                status: "finished"
+                result:
+                  pong: "abcdef12"
+                  worker_pid: 7
+                  worker_host: "example"
+        "404":
+          description: "Malformed, missing, expired or non-ping job."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/DiagnosticError"}
+                  -
+                    properties:
+                      error:
+                        enum: ["job not found"]
+              example:
+                error: "job not found"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT"
+  parameters:
+    location_id:
+      name: "location_id"
+      in: "path"
+      required: true
+      schema: {"$ref":"#/components/schemas/Id"}
+      example: 3
+    user_id:
+      name: "user_id"
+      in: "path"
+      required: true
+      schema: {"$ref":"#/components/schemas/Id"}
+      example: 1
+    author_id:
+      name: "author_id"
+      in: "path"
+      required: true
+      schema: {"$ref":"#/components/schemas/Id"}
+      example: 4
+    request_id:
+      name: "request_id"
+      in: "path"
+      required: true
+      schema: {"$ref":"#/components/schemas/Id"}
+      example: 2
+    catch_id:
+      name: "catch_id"
+      in: "path"
+      required: true
+      schema: {"$ref":"#/components/schemas/Id"}
+      example: 5
+    job_id:
+      name: "job_id"
+      in: "path"
+      required: true
+      schema: {"$ref":"#/components/schemas/JobId"}
+      example: "6a518a4f-008a-44b2-af02-ce010d165896"
+    page:
+      name: "page"
+      in: "query"
+      schema:
+        type: "integer"
+        minimum: 1
+        maximum: 2147483647
+        default: 1
+      example: 1
+      description: "One-based page."
+    page_size:
+      name: "page_size"
+      in: "query"
+      schema:
+        type: "integer"
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+      description: "Maximum results per page."
+    q:
+      name: "q"
+      in: "query"
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 200
+      example: "bend"
+      description: "Case-insensitive name substring."
+    water_type:
+      name: "water_type"
+      in: "query"
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 40
+      example: "river"
+      description: "Exact water type."
+    difficulty:
+      name: "difficulty"
+      in: "query"
+      schema:
+        type: "string"
+        enum: ["beginner","intermediate","advanced"]
+      example: "beginner"
+      description: "Exact difficulty."
+    species:
+      name: "species"
+      in: "query"
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 120
+      example: "carp"
+      description: "Exact fish species."
+    sort:
+      name: "sort"
+      in: "query"
+      schema:
+        type: "string"
+        enum: ["newest","popular","rating"]
+        default: "newest"
+      example: "popular"
+      description: "Descending creation time, favorite count or mean rating. Break ties by ascending ID."
+    status:
+      name: "status"
+      in: "query"
+      schema:
+        type: "string"
+        enum: ["pending","approved","rejected"]
+      example: "pending"
+      description: "Only requests in this state."
+  responses:
+    Error400:
+      description: "Malformed request body."
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref":"#/components/schemas/Error"}
+              -
+                properties:
+                  code:
+                    const: "bad_request"
+          example:
+            error: "Malformed request body."
+            code: "bad_request"
+    Error401:
+      description: "Missing, invalid, expired or revoked access token, or deleted account."
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref":"#/components/schemas/Error"}
+              -
+                properties:
+                  code:
+                    const: "unauthorized"
+          example:
+            error: "Missing, invalid, expired or revoked access token, or deleted account."
+            code: "unauthorized"
+    Error403:
+      description: "Current database role or ownership does not allow this operation."
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref":"#/components/schemas/Error"}
+              -
+                properties:
+                  code:
+                    const: "forbidden"
+          example:
+            error: "Current database role or ownership does not allow this operation."
+            code: "forbidden"
+    Error404:
+      description: "The addressed resource does not exist."
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref":"#/components/schemas/Error"}
+              -
+                properties:
+                  code:
+                    const: "not_found"
+          example:
+            error: "The addressed resource does not exist."
+            code: "not_found"
+    Error413:
+      description: "Image exceeds the configured upload limit."
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref":"#/components/schemas/Error"}
+              -
+                properties:
+                  code:
+                    const: "image_too_large"
+          example:
+            error: "Image exceeds the configured upload limit."
+            code: "image_too_large"
+    Error415:
+      description: "Unsupported request media type or image format."
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref":"#/components/schemas/Error"}
+              -
+                properties:
+                  code:
+                    const: "unsupported_media_type"
+          example:
+            error: "Unsupported request media type or image format."
+            code: "unsupported_media_type"
+    Error422:
+      description: "Request fields or parameters violate the documented constraints."
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref":"#/components/schemas/Error"}
+              -
+                properties:
+                  code:
+                    const: "validation_error"
+          example:
+            error: "Request fields or parameters violate the documented constraints."
+            code: "validation_error"
+            details:
+              body: ["Invalid field value"]
+    Error503:
+      description: "A required database, authentication store or queue is unavailable."
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {"$ref":"#/components/schemas/Error"}
+              -
+                properties:
+                  code:
+                    const: "service_unavailable"
+          example:
+            error: "A required database, authentication store or queue is unavailable."
+            code: "service_unavailable"
+  schemas:
+    Id:
+      type: "integer"
+      minimum: 1
+      maximum: 2147483647
+    Role:
+      type: "string"
+      enum: ["reader","author","admin"]
+    Registration:
+      type: "object"
+      additionalProperties: false
+      required: ["first_name","last_name","email","date_of_birth","gender","country","street","street_number","password"]
+      properties:
+        first_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        last_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        email: {"$ref":"#/components/schemas/Email"}
+        date_of_birth: {"$ref":"#/components/schemas/BirthDate"}
+        gender: {"$ref":"#/components/schemas/Gender"}
+        country:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        street:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        street_number:
+          type: "string"
+          minLength: 1
+          maxLength: 20
+        password:
+          type: "string"
+          minLength: 8
+          maxLength: 128
+          writeOnly: true
+    Login:
+      type: "object"
+      additionalProperties: false
+      required: ["email","password"]
+      properties:
+        email: {"$ref":"#/components/schemas/Email"}
+        password:
+          type: "string"
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+    Token:
+      type: "object"
+      additionalProperties: false
+      required: ["access_token","token_type","expires_in"]
+      properties:
+        access_token:
+          type: "string"
+          minLength: 1
+        token_type:
+          const: "Bearer"
+        expires_in:
+          type: "integer"
+          const: 3600
+    ProfilePatch:
+      type: "object"
+      additionalProperties: false
+      required: []
+      properties:
+        first_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        last_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        email: {"$ref":"#/components/schemas/Email"}
+        date_of_birth: {"$ref":"#/components/schemas/BirthDate"}
+        gender: {"$ref":"#/components/schemas/Gender"}
+        country:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        street:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        street_number:
+          type: "string"
+          minLength: 1
+          maxLength: 20
+      minProperties: 1
+    UserPublic:
+      type: "object"
+      additionalProperties: false
+      required: ["id","first_name","last_name","avatar_url"]
+      properties:
+        id: {"$ref":"#/components/schemas/Id"}
+        first_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        last_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        avatar_url: {"$ref":"#/components/schemas/ImageUrl"}
+    UserPrivate:
+      type: "object"
+      additionalProperties: false
+      required: ["id","first_name","last_name","avatar_url","email","date_of_birth","gender","country","street","street_number","role","created_at"]
+      properties:
+        id: {"$ref":"#/components/schemas/Id"}
+        first_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        last_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        avatar_url: {"$ref":"#/components/schemas/ImageUrl"}
+        email: {"$ref":"#/components/schemas/Email"}
+        date_of_birth: {"$ref":"#/components/schemas/BirthDate"}
+        gender: {"$ref":"#/components/schemas/Gender"}
+        country:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        street:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        street_number:
+          type: "string"
+          minLength: 1
+          maxLength: 20
+        role: {"$ref":"#/components/schemas/Role"}
+        created_at: {"$ref":"#/components/schemas/Timestamp"}
+    UserAdmin:
+      type: "object"
+      additionalProperties: false
+      required: ["id","first_name","last_name","avatar_url","email","role","created_at"]
+      properties:
+        id: {"$ref":"#/components/schemas/Id"}
+        first_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        last_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        avatar_url: {"$ref":"#/components/schemas/ImageUrl"}
+        email: {"$ref":"#/components/schemas/Email"}
+        role: {"$ref":"#/components/schemas/Role"}
+        created_at: {"$ref":"#/components/schemas/Timestamp"}
+    Decision:
+      type: "object"
+      additionalProperties: false
+      required: ["status"]
+      properties:
+        status:
+          type: "string"
+          enum: ["approved","rejected"]
+        rejection_reason:
+          type: "string"
+          minLength: 1
+          pattern: "\\S"
+      if:
+        properties:
+          status:
+            const: "rejected"
+      then:
+        required: ["rejection_reason"]
+        properties:
+          rejection_reason:
+            type: "string"
+            minLength: 1
+            pattern: "\\S"
+      else:
+        not:
+          required: ["rejection_reason"]
+    RoleRequest:
+      type: "object"
+      additionalProperties: false
+      required: ["id","user_id","status","rejection_reason","created_at","decided_at"]
+      properties:
+        id: {"$ref":"#/components/schemas/Id"}
+        user_id: {"$ref":"#/components/schemas/Id"}
+        status:
+          type: "string"
+          enum: ["pending","approved","rejected"]
+        rejection_reason:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              pattern: "\\S"
+            -
+              type: "null"
+        created_at: {"$ref":"#/components/schemas/Timestamp"}
+        decided_at:
+          anyOf:
+            - {"$ref":"#/components/schemas/Timestamp"}
+            -
+              type: "null"
+      if:
+        properties:
+          status:
+            const: "rejected"
+      then:
+        required: ["rejection_reason"]
+        properties:
+          rejection_reason:
+            type: "string"
+            minLength: 1
+            pattern: "\\S"
+      else:
+        properties:
+          rejection_reason:
+            type: "null"
+      allOf:
+        -
+          if:
+            properties:
+              status:
+                const: "pending"
+          then:
+            properties:
+              decided_at:
+                type: "null"
+          else:
+            properties:
+              decided_at: {"$ref":"#/components/schemas/Timestamp"}
+    Avatar:
+      type: "object"
+      additionalProperties: false
+      required: ["image"]
+      properties:
+        image: {"$ref":"#/components/schemas/ImagePart"}
+    LocationCreate:
+      type: "object"
+      additionalProperties: false
+      required: ["name","latitude","longitude","water_type","target_fish","season","time_of_day","trip_duration","difficulty","recommended_anglers","equipment","technique_steps","image"]
+      properties:
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        latitude: {"$ref":"#/components/schemas/Latitude"}
+        longitude: {"$ref":"#/components/schemas/Longitude"}
+        water_type: {"$ref":"#/components/schemas/WaterType"}
+        target_fish: {"$ref":"#/components/schemas/TargetFish"}
+        season:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        time_of_day:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        trip_duration:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        difficulty: {"$ref":"#/components/schemas/Difficulty"}
+        recommended_anglers:
+          type: "integer"
+          minimum: 1
+          maximum: 2147483647
+        equipment: {"$ref":"#/components/schemas/Equipment"}
+        technique_steps:
+          type: "string"
+          minLength: 1
+        tags:
+          type: "array"
+          items:
+            type: "string"
+            minLength: 1
+          minItems: 0
+        image: {"$ref":"#/components/schemas/ImagePart"}
+    LocationPatch:
+      type: "object"
+      additionalProperties: false
+      required: []
+      properties:
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        latitude: {"$ref":"#/components/schemas/Latitude"}
+        longitude: {"$ref":"#/components/schemas/Longitude"}
+        water_type: {"$ref":"#/components/schemas/WaterType"}
+        target_fish: {"$ref":"#/components/schemas/TargetFish"}
+        season:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        time_of_day:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        trip_duration:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        difficulty: {"$ref":"#/components/schemas/Difficulty"}
+        recommended_anglers:
+          type: "integer"
+          minimum: 1
+          maximum: 2147483647
+        equipment: {"$ref":"#/components/schemas/Equipment"}
+        technique_steps:
+          type: "string"
+          minLength: 1
+        tags:
+          type: "array"
+          items:
+            type: "string"
+            minLength: 1
+          minItems: 0
+        image: {"$ref":"#/components/schemas/ImagePart"}
+      minProperties: 1
+    Location:
+      type: "object"
+      additionalProperties: false
+      required: ["id","author_id","name","latitude","longitude","water_type","target_fish","season","time_of_day","trip_duration","difficulty","recommended_anglers","equipment","technique_steps","tags","image_url","created_at","updated_at","average_rating","favorite_count"]
+      properties:
+        id: {"$ref":"#/components/schemas/Id"}
+        author_id: {"$ref":"#/components/schemas/Id"}
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        latitude: {"$ref":"#/components/schemas/Latitude"}
+        longitude: {"$ref":"#/components/schemas/Longitude"}
+        water_type: {"$ref":"#/components/schemas/WaterType"}
+        target_fish: {"$ref":"#/components/schemas/TargetFish"}
+        season:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              maxLength: 120
+            -
+              type: "null"
+        time_of_day:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              maxLength: 120
+            -
+              type: "null"
+        trip_duration:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              maxLength: 80
+            -
+              type: "null"
+        difficulty: {"$ref":"#/components/schemas/Difficulty"}
+        recommended_anglers:
+          anyOf:
+            -
+              type: "integer"
+              minimum: 1
+              maximum: 2147483647
+            -
+              type: "null"
+        equipment:
+          anyOf:
+            - {"$ref":"#/components/schemas/Equipment"}
+            -
+              type: "null"
+        technique_steps:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+            -
+              type: "null"
+        tags:
+          type: "array"
+          items:
+            type: "string"
+            minLength: 1
+          minItems: 0
+        image_url: {"$ref":"#/components/schemas/ImageUrl"}
+        created_at: {"$ref":"#/components/schemas/Timestamp"}
+        updated_at:
+          anyOf:
+            - {"$ref":"#/components/schemas/Timestamp"}
+            -
+              type: "null"
+        average_rating: {"$ref":"#/components/schemas/AverageRating"}
+        favorite_count:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+    Rating:
+      type: "object"
+      additionalProperties: false
+      required: ["value"]
+      properties:
+        value:
+          type: "integer"
+          minimum: 1
+          maximum: 5
+    CommentCreate:
+      type: "object"
+      additionalProperties: false
+      required: ["title","text"]
+      properties:
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        text:
+          type: "string"
+          minLength: 1
+        image: {"$ref":"#/components/schemas/ImagePart"}
+    Comment:
+      type: "object"
+      additionalProperties: false
+      required: ["id","user_id","location_id","created_at","image_url","title","text"]
+      properties:
+        id: {"$ref":"#/components/schemas/Id"}
+        user_id: {"$ref":"#/components/schemas/Id"}
+        location_id: {"$ref":"#/components/schemas/Id"}
+        created_at: {"$ref":"#/components/schemas/Timestamp"}
+        image_url: {"$ref":"#/components/schemas/ImageUrl"}
+        title:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        text:
+          type: "string"
+          minLength: 1
+    CatchCreate:
+      type: "object"
+      additionalProperties: false
+      required: ["species","weight_kg","length_cm","caught_on"]
+      properties:
+        species: {"$ref":"#/components/schemas/Species"}
+        weight_kg: {"$ref":"#/components/schemas/WeightKg"}
+        length_cm: {"$ref":"#/components/schemas/LengthCm"}
+        caught_on:
+          type: "string"
+          format: "date"
+        image: {"$ref":"#/components/schemas/ImagePart"}
+    CatchPatch:
+      type: "object"
+      additionalProperties: false
+      required: []
+      properties:
+        species: {"$ref":"#/components/schemas/Species"}
+        weight_kg: {"$ref":"#/components/schemas/WeightKg"}
+        length_cm: {"$ref":"#/components/schemas/LengthCm"}
+        caught_on:
+          type: "string"
+          format: "date"
+        image: {"$ref":"#/components/schemas/ImagePart"}
+      minProperties: 1
+    Catch:
+      type: "object"
+      additionalProperties: false
+      required: ["id","user_id","location_id","created_at","image_url","species","weight_kg","length_cm","caught_on"]
+      properties:
+        id: {"$ref":"#/components/schemas/Id"}
+        user_id: {"$ref":"#/components/schemas/Id"}
+        location_id: {"$ref":"#/components/schemas/Id"}
+        created_at: {"$ref":"#/components/schemas/Timestamp"}
+        image_url: {"$ref":"#/components/schemas/ImageUrl"}
+        species: {"$ref":"#/components/schemas/Species"}
+        weight_kg: {"$ref":"#/components/schemas/WeightKg"}
+        length_cm: {"$ref":"#/components/schemas/LengthCm"}
+        caught_on:
+          type: "string"
+          format: "date"
+    Record:
+      type: "object"
+      additionalProperties: false
+      required: ["record"]
+      properties:
+        record:
+          anyOf:
+            - {"$ref":"#/components/schemas/Catch"}
+            -
+              type: "null"
+    Author:
+      type: "object"
+      additionalProperties: false
+      required: ["id","first_name","last_name","avatar_url","created_at","location_count","average_rating"]
+      properties:
+        id: {"$ref":"#/components/schemas/Id"}
+        first_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        last_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        avatar_url: {"$ref":"#/components/schemas/ImageUrl"}
+        created_at: {"$ref":"#/components/schemas/Timestamp"}
+        location_count:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+        average_rating: {"$ref":"#/components/schemas/AverageRating"}
+    AuthorProfile:
+      type: "object"
+      additionalProperties: false
+      required: ["id","first_name","last_name","avatar_url","created_at","location_count","average_rating","largest_catch","locations"]
+      properties:
+        id: {"$ref":"#/components/schemas/Id"}
+        first_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        last_name:
+          type: "string"
+          minLength: 1
+          maxLength: 80
+        avatar_url: {"$ref":"#/components/schemas/ImageUrl"}
+        created_at: {"$ref":"#/components/schemas/Timestamp"}
+        location_count:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+        average_rating: {"$ref":"#/components/schemas/AverageRating"}
+        largest_catch:
+          anyOf:
+            - {"$ref":"#/components/schemas/Catch"}
+            -
+              type: "null"
+        locations:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Location"}
+          minItems: 0
+    LocationPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","page","page_size","total"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Location"}
+          minItems: 0
+        page:
+          type: "integer"
+          minimum: 1
+          maximum: 2147483647
+        page_size:
+          type: "integer"
+          minimum: 1
+          maximum: 100
+        total:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+    CatchPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","page","page_size","total"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Catch"}
+          minItems: 0
+        page:
+          type: "integer"
+          minimum: 1
+          maximum: 2147483647
+        page_size:
+          type: "integer"
+          minimum: 1
+          maximum: 100
+        total:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+    CommentPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","page","page_size","total"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Comment"}
+          minItems: 0
+        page:
+          type: "integer"
+          minimum: 1
+          maximum: 2147483647
+        page_size:
+          type: "integer"
+          minimum: 1
+          maximum: 100
+        total:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+    RoleRequestPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","page","page_size","total"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/RoleRequest"}
+          minItems: 0
+        page:
+          type: "integer"
+          minimum: 1
+          maximum: 2147483647
+        page_size:
+          type: "integer"
+          minimum: 1
+          maximum: 100
+        total:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+    UserAdminPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","page","page_size","total"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/UserAdmin"}
+          minItems: 0
+        page:
+          type: "integer"
+          minimum: 1
+          maximum: 2147483647
+        page_size:
+          type: "integer"
+          minimum: 1
+          maximum: 100
+        total:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+    AuthorPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items","page","page_size","total"]
+      properties:
+        items:
+          type: "array"
+          items: {"$ref":"#/components/schemas/Author"}
+          minItems: 0
+        page:
+          type: "integer"
+          minimum: 1
+          maximum: 2147483647
+        page_size:
+          type: "integer"
+          minimum: 1
+          maximum: 100
+        total:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+    Statistics:
+      type: "object"
+      additionalProperties: false
+      required: ["readers","authors","total_users","total_locations"]
+      properties:
+        readers:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+        authors:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+        total_users:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+        total_locations:
+          type: "integer"
+          minimum: 0
+          maximum: 2147483647
+    ReportPending:
+      type: "object"
+      additionalProperties: false
+      required: ["job_id","status"]
+      properties:
+        job_id: {"$ref":"#/components/schemas/JobId"}
+        status:
+          type: "string"
+          enum: ["queued","started"]
+    ForecastDay:
+      type: "object"
+      additionalProperties: false
+      required: ["date","temp_min","temp_max","wind_speed_max","wind_direction","pressure_mean","pressure_change","precipitation","score","category","recommendation"]
+      properties:
+        date:
+          type: "string"
+          format: "date"
+        temp_min:
+          type: "number"
+        temp_max:
+          type: "number"
+        wind_speed_max:
+          type: "number"
+          minimum: 0
+        wind_direction:
+          type: "number"
+          minimum: 0
+          maximum: 360
+        pressure_mean:
+          type: "number"
+        pressure_change:
+          type: "number"
+        precipitation:
+          type: "number"
+          minimum: 0
+        score:
+          type: "integer"
+          minimum: 0
+          maximum: 100
+        category:
+          type: "string"
+          enum: ["unfavourable","moderate","favourable"]
+        recommendation:
+          type: "string"
+          minLength: 1
+      description: "Local date. Temperatures in Celsius, wind in km/h and degrees, pressure and daily change in hPa, precipitation in mm. Score weights for pressure, wind, temperature and rain are 35, 25, 25 and 15."
+      oneOf:
+        -
+          properties:
+            score:
+              type: "integer"
+              minimum: 0
+              maximum: 39
+            category:
+              const: "unfavourable"
+        -
+          properties:
+            score:
+              type: "integer"
+              minimum: 40
+              maximum: 69
+            category:
+              const: "moderate"
+        -
+          properties:
+            score:
+              type: "integer"
+              minimum: 70
+              maximum: 100
+            category:
+              const: "favourable"
+    Forecast:
+      oneOf:
+        -
+          type: "object"
+          additionalProperties: false
+          required: ["available","stale","note","days"]
+          properties:
+            available:
+              const: true
+            stale:
+              const: false
+            note:
+              type: "null"
+            days:
+              type: "array"
+              items: {"$ref":"#/components/schemas/ForecastDay"}
+              minItems: 5
+              maxItems: 5
+        -
+          type: "object"
+          additionalProperties: false
+          required: ["available","stale","note","days"]
+          properties:
+            available:
+              const: true
+            stale:
+              const: true
+            note:
+              type: "string"
+              minLength: 1
+            days:
+              type: "array"
+              items: {"$ref":"#/components/schemas/ForecastDay"}
+              minItems: 5
+              maxItems: 5
+        -
+          type: "object"
+          additionalProperties: false
+          required: ["available","stale","note","days"]
+          properties:
+            available:
+              const: false
+            stale:
+              const: false
+            note:
+              type: "string"
+              minLength: 1
+            days:
+              type: "array"
+              items: {"$ref":"#/components/schemas/ForecastDay"}
+              minItems: 0
+              maxItems: 0
+    Healthy:
+      type: "object"
+      additionalProperties: false
+      required: ["status","checks"]
+      properties:
+        status:
+          const: "ok"
+        checks:
+          type: "object"
+          additionalProperties: false
+          required: ["database","migrations","redis","workers"]
+          properties:
+            database:
+              const: "ok"
+            migrations:
+              const: "ok"
+            redis:
+              const: "ok"
+            workers:
+              type: "integer"
+              minimum: 0
+              maximum: 2147483647
+    Degraded:
+      type: "object"
+      additionalProperties: false
+      required: ["status","checks"]
+      properties:
+        status:
+          const: "degraded"
+        checks:
+          type: "object"
+          additionalProperties: false
+          required: ["database","migrations","redis","workers"]
+          properties:
+            database:
+              type: "string"
+              pattern: "^(ok|error: [A-Za-z_][A-Za-z0-9_]*)$"
+            migrations:
+              anyOf:
+                -
+                  type: "string"
+                  pattern: "^(ok|error: [A-Za-z_][A-Za-z0-9_]*)$"
+                -
+                  const: "pending"
+            redis:
+              type: "string"
+              pattern: "^(ok|error: [A-Za-z_][A-Za-z0-9_]*)$"
+            workers:
+              type: "integer"
+              minimum: 0
+              maximum: 2147483647
+          not:
+            properties:
+              database:
+                const: "ok"
+              migrations:
+                const: "ok"
+              redis:
+                const: "ok"
+    Ping:
+      type: "object"
+      additionalProperties: false
+      required: []
+      properties:
+        sid:
+          anyOf:
+            -
+              type: "string"
+              minLength: 1
+              maxLength: 64
+              pattern: "^[A-Za-z0-9_-]+$(?![\\s\\S])"
+            -
+              type: "null"
+    PingAccepted:
+      type: "object"
+      additionalProperties: false
+      required: ["job_id","nonce"]
+      properties:
+        job_id: {"$ref":"#/components/schemas/JobId"}
+        nonce:
+          type: "string"
+          pattern: "^[a-f0-9]{8}$"
+          maxLength: 8
+    PingStatus:
+      type: "object"
+      additionalProperties: false
+      required: ["job_id","status","result"]
+      properties:
+        job_id: {"$ref":"#/components/schemas/JobId"}
+        status:
+          type: "string"
+          enum: ["queued","started","finished","failed","deferred","scheduled","stopped","canceled"]
+        result:
+          anyOf:
+            -
+              type: "object"
+              additionalProperties: false
+              required: ["pong","worker_pid","worker_host"]
+              properties:
+                pong:
+                  type: "string"
+                  pattern: "^[a-f0-9]{8}$"
+                  maxLength: 8
+                worker_pid:
+                  type: "integer"
+                  minimum: 1
+                  maximum: 2147483647
+                worker_host:
+                  type: "string"
+                  minLength: 1
+            -
+              type: "null"
+    DiagnosticError:
+      type: "object"
+      additionalProperties: false
+      required: ["error"]
+      properties:
+        error:
+          type: "string"
+          enum: ["invalid sid","body must be a JSON object","queue unavailable","too many ping requests","job not found"]
+    Error:
+      type: "object"
+      additionalProperties: false
+      required: ["error","code"]
+      properties:
+        error:
+          type: "string"
+          minLength: 1
+        code:
+          type: "string"
+          enum: ["bad_request","unauthorized","forbidden","not_found","conflict","report_expired","image_too_large","unsupported_media_type","validation_error","login_locked","report_failed","service_unavailable"]
+        details:
+          type: "object"
+          additionalProperties:
+            type: "array"
+            items:
+              type: "string"
+              minLength: 1
+            minItems: 1
+    ImagePart:
+      type: "string"
+      format: "binary"
+      description: "JPEG, PNG or WebP bytes matching the declared type. Default limit 5 MiB. Filenames in examples stand for file parts. Engine generates the storage identifier."
+    WeightKg:
+      type: "number"
+      minimum: 0.001
+      maximum: 999.999
+      multipleOf: 0.001
+      description: "Kilograms, at most three decimal places."
+    LengthCm:
+      type: "number"
+      minimum: 0.1
+      maximum: 99999.9
+      multipleOf: 0.1
+      description: "Centimetres, at most one decimal place."
+    Latitude:
+      type: "number"
+      minimum: -90
+      maximum: 90
+    Longitude:
+      type: "number"
+      minimum: -180
+      maximum: 180
+    TargetFish:
+      type: "array"
+      items:
+        type: "string"
+        minLength: 1
+      minItems: 1
+    Email:
+      type: "string"
+      minLength: 1
+      maxLength: 255
+      format: "email"
+      pattern: "^[^@\\s]+@[^@\\s]+$(?![\\s\\S])"
+    Difficulty:
+      type: "string"
+      enum: ["beginner","intermediate","advanced"]
+    Gender:
+      type: "string"
+      enum: ["male","female","other"]
+    Timestamp:
+      type: "string"
+      format: "date-time"
+      pattern: "(Z|[+]00:00)$"
+    BirthDate:
+      type: "string"
+      format: "date"
+      description: "Must be before today."
+    Equipment:
+      type: "string"
+      minLength: 1
+      description: "Equipment and bait for this technique."
+    Species:
+      type: "string"
+      minLength: 1
+      maxLength: 120
+    WaterType:
+      type: "string"
+      minLength: 1
+      maxLength: 40
+    AverageRating:
+      anyOf:
+        -
+          type: "number"
+          minimum: 1
+          maximum: 5
+        -
+          type: "null"
+    ImageUrl:
+      anyOf:
+        -
+          type: "string"
+          minLength: 1
+          maxLength: 500
+          format: "uri-reference"
+          pattern: "^(?:/(?!/)|https://[^/\\s]+/)[^\\s]+$(?![\\s\\S])"
+        -
+          type: "null"
+    JobId:
+      type: "string"
+      minLength: 1
+      maxLength: 64
+      pattern: "^[A-Za-z0-9-]+$(?![\\s\\S])"

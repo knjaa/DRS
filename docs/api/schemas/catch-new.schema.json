@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "catch:new",
+  "x-implementation-status": "proposed",
+  "x-development-only": false,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "catch_id",
+    "location_id",
+    "species",
+    "weight_kg",
+    "length_cm",
+    "caught_on"
+  ],
+  "properties": {
+    "catch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "location_id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "species": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "weight_kg": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 999.999,
+      "multipleOf": 0.001,
+      "description": "Kilograms, at most three decimal places."
+    },
+    "length_cm": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 99999.9,
+      "multipleOf": 0.1,
+      "description": "Centimetres, at most one decimal place."
+    },
+    "caught_on": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "examples": [
+    {
+      "catch_id": 5,
+      "location_id": 3,
+      "species": "carp",
+      "weight_kg": 2.125,
+      "length_cm": 45.5,
+      "caught_on": "2026-09-30"
+    }
+  ]
+}
