@@ -37,8 +37,8 @@ paths:
       tags: ["Authentication"]
       operationId: "register"
       summary: "Register a reader"
-      description: "Hash the password. Assign reader on the server. Reject role and identity fields. Birth date must be in the past."
-      x-implementation-status: "proposed"
+      description: "Hash the password. Assign reader on the server. Reject role and identity fields. Trim surrounding whitespace from profile text and reject blank values or control characters with 422. Emails are stored in lowercase. Birth date must be in the past. JSON bodies over 64 KiB return 400 bad_request."
+      x-implementation-status: "implemented"
       security: []
       x-roles: []
       responses:
@@ -104,8 +104,8 @@ paths:
       tags: ["Authentication"]
       operationId: "login"
       summary: "Issue a 60-minute access JWT"
-      description: "Count unknown emails and wrong passwords alike in Redis for 15 minutes. The third failure locks login for 900 seconds. Return the remaining lock TTL in Retry-After. Clear failures on success. JWT sub is the decimal user ID string. No refresh token."
-      x-implementation-status: "proposed"
+      description: "Count unknown emails and wrong passwords alike in Redis for 15 minutes. The third failure locks login for 900 seconds. Return the remaining lock TTL in Retry-After. Clear failures on success. JWT sub is the decimal user ID string. No refresh token. JSON bodies over 64 KiB return 400 bad_request."
+      x-implementation-status: "implemented"
       security: []
       x-roles: []
       responses:
@@ -173,7 +173,7 @@ paths:
       operationId: "logout"
       summary: "Revoke the current JWT"
       description: "Blocklist this token until expiry, then disconnect this user’s sockets. Clear the client token and reconnect anonymously."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -189,7 +189,7 @@ paths:
       operationId: "getProfile"
       summary: "Read my profile"
       description: "Return only the authenticated account."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []

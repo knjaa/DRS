@@ -28,7 +28,11 @@ def create_app(
 
     from .services.schema import MIGRATIONS_DIR
 
-    CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
+    CORS(
+        app,
+        resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}},
+        expose_headers=["Retry-After"],  # otherwise hidden from the cross-origin client
+    )
     db.init_app(app)
     migrate.init_app(app, db, directory=str(MIGRATIONS_DIR))
     jwt.init_app(app)
@@ -58,8 +62,10 @@ def create_app(
         realtime,  # noqa: F401  (register socket handlers)
     )
     from .api import register_blueprints
+    from .api.common import register_jwt_error_handlers
     from .cli import register_cli
 
+    register_jwt_error_handlers(jwt)
     register_blueprints(app)
     register_cli(app)
     return app

@@ -16,7 +16,8 @@ the Engine. Avoid sending requests from a preview to the demonstration deploymen
   Health is public. Both operations marked `x-development-only: true` are diagnostics
   (D15), disabled by default in production. Their absence means Flask can return its ordinary
   404. The ping result includes development process metadata. Never reuse it for business jobs.
-- `x-implementation-status: proposed` describes a future operation for review. No complete
+- Implemented business operations: register, login, logout and getProfile (R5–R8, backend).
+- `x-implementation-status: proposed` describes a future operation for review. No other
   business wire contract has recorded team approval yet. Architecture §3 already specifies
   login/logout, role submission and decision, logging a catch, forecast and report flows.
   Keep those decisions. Payload details remain drafts. Record any future approval here by
@@ -64,7 +65,8 @@ Run it explicitly alongside the [normal checks](../../CONTRIBUTING.md). A missin
 fails collection. PyYAML rejects duplicate keys through the test loader, openapi-spec-validator
 checks the OAS document and jsonschema checks Draft 2020-12 samples and negative cases.
 The Flask tests register real blueprints in a minimal app with fake Redis and patched SQL
-and migration checks. They cover current routes only. They cannot certify production
+and migration checks, and validate the auth responses on a stand-in for the users table.
+They cover current routes only. They cannot certify production
 connectivity, delivery, permissions on future endpoints or PDF contents.
 The [Socket.IO suite](test_websocket_contracts.py) checks standalone schemas against
 OpenAPI, exercises the current connect handler and captures the diagnostic task output.
@@ -81,7 +83,7 @@ across replicas. Keep the separate local integration smoke test.
   Validate signature, expiry, type, revocation and account existence. Resolve the current
   role in PostgreSQL for every protected operation. Enforce ownership separately.
   Admin has no implicit override on fishing resources. Never use a role claim to grant access.
-- D7 sets a 60-minute access token. Login failures for unknown email and wrong password
+- D7 fixes the access token at 60 minutes (`expires_in` is always 3600, not configurable). Login failures for unknown email and wrong password
   share one response. The third failure within 15 minutes starts a 15-minute lock.
   Respect Retry-After in seconds. Revoke until expiration on logout. Reauthorize sockets
   after logout, account deletion and role changes per D17.
@@ -89,10 +91,13 @@ across replicas. Keep the separate local integration smoke test.
   Optional `details` maps field names to message arrays. Use 400 for unreadable input,
   401 for credentials or invalid sessions, 403 for denied permissions, 404 for missing
   resources, 409 for state conflicts, 413/415 for size/type and 422 for field constraints.
+  JSON bodies over 64 KiB count as unreadable (400 `bad_request`); 413 is for images only.
   A network failure reported as status 0 by the wrapper is not an HTTP response.
-  Flask-JWT-Extended 4.7.1 defaults to `msg` and can return 422 for invalid tokens,
-  401 for missing, expired or revoked tokens. The Engine registers a blocklist callback,
-  without business error normalization. Agree on mapping with the auth owner before rollout.
+  The Engine maps every rejected token (missing, malformed, expired, revoked, wrong type,
+  deleted account) to 401 `unauthorized` and an unverifiable one (Redis or PostgreSQL down)
+  to 503 `service_unavailable`. Protect new operations with the helpers in
+  [architecture §3.10](../architecture.md#310-authorising-rest-endpoints) to get the same bodies.
+  `test_access_rules` checks 401 and `x-roles` for every operation marked implemented.
   Existing health and diagnostics retain their own bodies. Accept health 503 explicitly.
 - Use FormData with repeated field names for arrays and omit the Content-Type header so
   the browser supplies the boundary. Parse typed parts before validation. Send bytes only,
@@ -164,7 +169,7 @@ have different audiences. Confirm whether publishing user IDs there is appropria
 | Owner | Proposed resolution |
 |---|---|
 | Client and API owners | Keep paths and methods as specified. Public reads include locations, comments, catches by location, forecast and authors. Individual diary entries remain owner-only. Review anonymous visibility and author self-comments. |
-| Auth | Use access_token, token_type and expires_in in seconds. Registration requires password although the PDF registration list omits it. Propose 8–128 characters and no role input. Confirm email normalization, profile email changes, login lock timing and default JWT error mapping. |
+| Auth | Use access_token, token_type and expires_in in seconds. Registration requires password although the PDF registration list omits it, 8–128 characters and no role input. Implemented: emails are stored and matched in lowercase, the third failure itself answers 429, the failure window starts at the first failure, surrounding whitespace is trimmed from profile text and blank values are refused. Confirm profile email changes. |
 | All API owners | Agree on the Error schema, status/code pairs, field details and one-based page/page_size with items and total (20 default, 100 maximum). Confirm filter names and ordering. |
 | Profiles and storage | Require location image on creation, optional avatar, catch and comment images. Use multipart with repeated arrays and optional image replacement on PATCH. Confirm Cloudinary deletion identifier handling since models store URLs. |
 | Locations | Require the PDF descriptive fields even where legacy columns allow null. Require positive recommended_anglers and a nonempty target_fish list despite its empty database default. Tags may be omitted. Confirm free-text categories and whether a separate bait field is needed alongside equipment. |

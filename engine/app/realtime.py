@@ -16,24 +16,38 @@ user's authorisation changes - logout (token revoked), account deleted, role cha
 making the change must, *after* committing it, call `disconnect_user_sockets(user_id)`. That
 disconnects the user's sockets on every Engine replica (via the Redis message queue); the client
 reconnects with its current token and is re-authorised from the current database state.
+
+A background thread per authenticated socket (`_supervise`) covers what that call cannot:
+
+* Socket.IO ignores a disconnect for a socket whose connect handler has not finished yet, so a
+  logout, deletion or role change at that moment would be lost. The thread repeats the
+  authorisation once the socket is connected and disconnects it if the answer changed.
+* Tokens expire while a socket is open. The thread disconnects the socket at that time.
+
+It runs in the replica that holds the socket and needs no state shared between replicas.
 """
 
 import contextlib
 import logging
+import threading
+import time
 
 import redis
-from flask import request, session
+from flask import Flask, current_app, request, session
 from flask_socketio import ConnectionRefusedError, SocketIO, emit, join_room
 
 from .extensions import db, get_redis, socketio
 from .models import Follow
-from .services.auth import AuthError, authenticate_token
+from .services.auth import AuthError, Identity, authenticate_token
 from .services.cache import USER_SOCKETS_TTL, keys
 
 log = logging.getLogger(__name__)
 
 ADMINS_ROOM = "admins"
 _SESSION_USER = "ws_user_id"
+_SESSION_CLOSED = "ws_closed"  # threading.Event that ends the supervising thread
+# Seconds to wait for a connection to complete before confirming its authorisation anyway.
+_CONNECT_TIMEOUT = 10
 
 
 def user_room(user_id: int) -> str:
@@ -53,6 +67,33 @@ def _rooms_for(user_id: int, is_admin: bool) -> list[str]:
     return rooms
 
 
+def _authorize(token: str) -> tuple[Identity, set[str]]:
+    identity = authenticate_token(get_redis(), token)
+    return identity, set(_rooms_for(identity.user_id, identity.is_admin))
+
+
+def _supervise(
+    app: Flask, sid: str, token: str, granted: tuple[Identity, set[str]], closed: threading.Event
+) -> None:
+    """Confirm `granted` after the connection is established, then enforce token expiry."""
+    server = app.extensions["socketio"].server
+    deadline = time.monotonic() + _CONNECT_TIMEOUT
+    while not server.manager.is_connected(sid, "/"):
+        if closed.wait(0.01):
+            return
+        if time.monotonic() > deadline:
+            break
+    try:
+        with app.app_context():
+            confirmed = _authorize(token) == granted
+    except Exception as exc:  # no longer valid, or cannot be verified: fail closed
+        log.info("Socket.IO authorisation not confirmed: %s", exc.__class__.__name__)
+        confirmed = False
+    if confirmed and closed.wait(max(0, granted[0].expires_at - time.time())):
+        return  # the client left before the token expired
+    server.disconnect(sid, namespace="/")
+
+
 @socketio.on("connect")
 def on_connect(auth=None):
     token = auth.get("token") if isinstance(auth, dict) else None
@@ -62,11 +103,16 @@ def on_connect(auth=None):
 
     try:
         r = get_redis()
-        identity = authenticate_token(r, token)
-        rooms = _rooms_for(identity.user_id, identity.is_admin)
+        granted = identity, rooms = _authorize(token)
         key = keys.user_sockets(identity.user_id)
         r.sadd(key, request.sid)
         r.expire(key, USER_SOCKETS_TTL)
+        session[_SESSION_USER] = identity.user_id
+        session[_SESSION_CLOSED] = closed = threading.Event()
+        app = current_app._get_current_object()
+        app.extensions["socketio"].start_background_task(
+            _supervise, app, request.sid, token, granted, closed
+        )
     except AuthError as exc:
         log.info("Socket.IO connection refused: %s", exc)
         raise ConnectionRefusedError("unauthorized") from None
@@ -76,7 +122,6 @@ def on_connect(auth=None):
 
     for room in rooms:
         join_room(room)
-    session[_SESSION_USER] = identity.user_id
     emit("system:hello", {"sid": request.sid, "authenticated": True})
     return None
 
@@ -86,6 +131,7 @@ def on_disconnect(reason=None):
     user_id = session.pop(_SESSION_USER, None)
     if user_id is None:
         return
+    session.pop(_SESSION_CLOSED).set()
     # On Redis errors the entry simply expires with USER_SOCKETS_TTL; a stale sid is harmless.
     with contextlib.suppress(redis.RedisError):
         get_redis().srem(keys.user_sockets(user_id), request.sid)

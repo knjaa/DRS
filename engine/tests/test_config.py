@@ -30,14 +30,14 @@ def config_error(env) -> str:
 
 
 def test_valid_production_config_is_locked_down():
-    cfg = load_config(production(JWT_ACCESS_MINUTES="30"))
+    cfg = load_config(production())
     assert cfg["APP_ENV"] == "production"
     assert cfg["DEBUG"] is False
     assert cfg["TESTING"] is False
     assert cfg["SYSTEM_DIAGNOSTICS_ENABLED"] is False
     assert cfg["CORS_ORIGINS"] == ["https://drs.example.app"]
     assert cfg["SOCKETIO_MESSAGE_QUEUE"] == cfg["REDIS_URL"]
-    assert cfg["JWT_ACCESS_TOKEN_EXPIRES"] == timedelta(minutes=30)
+    assert cfg["JWT_ACCESS_TOKEN_EXPIRES"] == timedelta(minutes=60)
 
 
 def test_missing_app_env_means_production_and_fails_closed():
@@ -131,8 +131,8 @@ def test_diagnostics_can_be_enabled_explicitly_in_production():
 @pytest.mark.parametrize(
     ("name", "value", "reason"),
     [
-        ("JWT_ACCESS_MINUTES", "sixty", "must be a int"),
-        ("JWT_ACCESS_MINUTES", "0", "at least 1"),
+        ("JWT_ACCESS_MINUTES", "sixty", "fixed at 60"),
+        ("JWT_ACCESS_MINUTES", "30", "fixed at 60"),
         ("SMTP_PORT", "smtp", "must be a int"),
         ("SMTP_USE_TLS", "maybe", "true or false"),
         ("REDIS_MAX_CONNECTIONS", "many", "must be a int"),
@@ -141,6 +141,11 @@ def test_diagnostics_can_be_enabled_explicitly_in_production():
 )
 def test_numbers_and_flags_are_validated_in_every_environment(name, value, reason):
     assert reason in config_error({"APP_ENV": "development", name: value})
+
+
+def test_old_env_files_with_the_contract_lifetime_still_work():
+    cfg = load_config({"APP_ENV": "development", "JWT_ACCESS_MINUTES": "60"})
+    assert cfg["JWT_ACCESS_TOKEN_EXPIRES"] == timedelta(minutes=60)
 
 
 def test_development_keeps_local_fallbacks():
