@@ -293,6 +293,18 @@ def check_response(result, name, status):
     validator(media["schema"]).validate(result.get_json())
 
 
+@pytest.mark.parametrize("value", [None, "a" * 40, "abc", "z" * 40, "a" * 40 + "\n"])
+def test_health_revision(engine, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("RENDER_GIT_COMMIT", raising=False)
+    else:
+        monkeypatch.setenv("RENDER_GIT_COMMIT", value)
+    response = engine.test_client().get("/api/health")
+    check_response(response, "getHealth", 200)
+    assert response.get_json()["commit_sha"] == (value if value == "a" * 40 else None)
+    assert response.cache_control.no_store
+
+
 def test_actual_responses(engine, monkeypatch):
     from app.api import health
 

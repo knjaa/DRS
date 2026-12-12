@@ -1805,6 +1805,7 @@ paths:
             application/json:
               schema: {"$ref":"#/components/schemas/Healthy"}
               example:
+                commit_sha: "0123456789abcdef0123456789abcdef01234567"
                 status: "ok"
                 checks:
                   database: "ok"
@@ -1817,6 +1818,7 @@ paths:
             application/json:
               schema: {"$ref":"#/components/schemas/Degraded"}
               example:
+                commit_sha: null
                 status: "degraded"
                 checks:
                   database: "ok"
@@ -2980,6 +2982,11 @@ components:
       additionalProperties: false
       required: ["status","checks"]
       properties:
+        commit_sha:
+          description: "Render commit, null when unavailable. Older deployments may omit this field."
+          type: ["string","null"]
+          pattern: "^[0-9a-f]{40}$"
+          maxLength: 40
         status:
           const: "ok"
         checks:
@@ -3002,6 +3009,11 @@ components:
       additionalProperties: false
       required: ["status","checks"]
       properties:
+        commit_sha:
+          description: "Render commit, null when unavailable. Older deployments may omit this field."
+          type: ["string","null"]
+          pattern: "^[0-9a-f]{40}$"
+          maxLength: 40
         status:
           const: "degraded"
         checks:

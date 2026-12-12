@@ -168,6 +168,9 @@ procedure (including the temporary Redis Cloud fallback) and what is still unver
 cloud (image upload, e-mail delivery, background jobs; checked during KT1) are in
 [docs/deployment-render.md](docs/deployment-render.md).
 
+After Render confirms deployment, follow the [production smoke procedure](docs/cloud-smoke.md)
+to check both deployed revisions, readiness, CORS and Socket.IO.
+
 ## Directory map
 
 ```

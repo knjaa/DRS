@@ -59,7 +59,7 @@ docker run --rm `
 ```
 
 The standard [Compose test runner](../../docker-compose.test.yml) mounts only engine/.
-This separate suite is outside its discovery tree and outside the existing CI jobs.
+This suite is outside its discovery tree. The Backend CI job runs it from the repository root.
 Run it explicitly alongside the [normal checks](../../CONTRIBUTING.md). A missing contract
 fails collection. PyYAML rejects duplicate keys through the test loader, openapi-spec-validator
 checks the OAS document and jsonschema checks Draft 2020-12 samples and negative cases.
