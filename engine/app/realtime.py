@@ -21,7 +21,9 @@ A background thread per authenticated socket (`_supervise`) covers what that cal
 
 * Socket.IO ignores a disconnect for a socket whose connect handler has not finished yet, so a
   logout, deletion or role change at that moment would be lost. The thread repeats the
-  authorisation once the socket is connected and disconnects it if the answer changed.
+  authorisation once the socket is connected and disconnects it if the answer changed. A
+  connection that stays pending too long, or until its token expires, loses its rooms at once
+  and is disconnected when it completes.
 * Tokens expire while a socket is open. The thread disconnects the socket at that time.
 
 It runs in the replica that holds the socket and needs no state shared between replicas.
@@ -46,7 +48,7 @@ log = logging.getLogger(__name__)
 ADMINS_ROOM = "admins"
 _SESSION_USER = "ws_user_id"
 _SESSION_CLOSED = "ws_closed"  # threading.Event that ends the supervising thread
-# Seconds to wait for a connection to complete before confirming its authorisation anyway.
+# Seconds a connection may stay pending before it loses its rooms.
 _CONNECT_TIMEOUT = 10
 
 
@@ -76,20 +78,29 @@ def _supervise(
     app: Flask, sid: str, token: str, granted: tuple[Identity, set[str]], closed: threading.Event
 ) -> None:
     """Confirm `granted` after the connection is established, then enforce token expiry."""
+    identity, rooms = granted
     server = app.extensions["socketio"].server
-    deadline = time.monotonic() + _CONNECT_TIMEOUT
+    deadline = time.monotonic() + min(_CONNECT_TIMEOUT, identity.expires_at - time.time())
+    overdue = False
     while not server.manager.is_connected(sid, "/"):
-        if closed.wait(0.01):
+        if closed.wait(1 if overdue else 0.01):
             return
-        if time.monotonic() > deadline:
-            break
+        if not overdue and time.monotonic() >= deadline:
+            # A pending connection cannot be disconnected yet, but it already receives room
+            # events. Take the rooms away now and disconnect it once it is established.
+            overdue = True
+            for room in rooms:
+                server.leave_room(sid, room, namespace="/")
+    if overdue:
+        server.disconnect(sid, namespace="/")
+        return
     try:
         with app.app_context():
             confirmed = _authorize(token) == granted
     except Exception as exc:  # no longer valid, or cannot be verified: fail closed
         log.info("Socket.IO authorisation not confirmed: %s", exc.__class__.__name__)
         confirmed = False
-    if confirmed and closed.wait(max(0, granted[0].expires_at - time.time())):
+    if confirmed and closed.wait(max(0, identity.expires_at - time.time())):
         return  # the client left before the token expired
     server.disconnect(sid, namespace="/")
 
@@ -101,6 +112,7 @@ def on_connect(auth=None):
         emit("system:hello", {"sid": request.sid, "authenticated": False})
         return None
 
+    closed = threading.Event()
     try:
         r = get_redis()
         granted = identity, rooms = _authorize(token)
@@ -108,21 +120,22 @@ def on_connect(auth=None):
         r.sadd(key, request.sid)
         r.expire(key, USER_SOCKETS_TTL)
         session[_SESSION_USER] = identity.user_id
-        session[_SESSION_CLOSED] = closed = threading.Event()
+        session[_SESSION_CLOSED] = closed
+        for room in rooms:
+            join_room(room)
+        # Last, so that no room is joined after the supervisor has taken the rooms away.
         app = current_app._get_current_object()
         app.extensions["socketio"].start_background_task(
             _supervise, app, request.sid, token, granted, closed
         )
+        emit("system:hello", {"sid": request.sid, "authenticated": True})
     except AuthError as exc:
         log.info("Socket.IO connection refused: %s", exc)
         raise ConnectionRefusedError("unauthorized") from None
     except Exception as exc:  # Redis/database unavailable: authentication cannot be verified
+        closed.set()  # a refused connection gets no disconnect event
         log.warning("Socket.IO authentication unavailable: %s", exc.__class__.__name__)
         raise ConnectionRefusedError("authentication unavailable") from None
-
-    for room in rooms:
-        join_room(room)
-    emit("system:hello", {"sid": request.sid, "authenticated": True})
     return None
 
 

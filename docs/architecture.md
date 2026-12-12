@@ -187,7 +187,9 @@ All key names and TTLs are centralised in `engine/app/services/cache.py`.
    and a token can expire while a socket is open. One background thread per authenticated socket
    (`realtime._supervise`) covers both: once the connection is established it repeats step 2 and
    disconnects the socket if the result differs (or cannot be verified); later it disconnects the
-   socket when the token expires. Each replica supervises only the sockets it holds, so this
+   socket when the token expires. A connection still pending after 10 s, or at token expiry, loses
+   its rooms immediately and is disconnected once it completes; the client then reconnects. This
+   relies on library behaviour, so `python-socketio` is pinned. Each replica supervises only the sockets it holds, so this
    needs no shared state and expiry works even while Redis is down. An idle thread per
    authenticated socket is the price; gunicorn already spends one per WebSocket (D4).
 
