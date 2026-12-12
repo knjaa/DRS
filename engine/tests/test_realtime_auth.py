@@ -1,3 +1,4 @@
+import threading
 import time
 import uuid
 from datetime import date, timedelta
@@ -5,9 +6,11 @@ from datetime import date, timedelta
 import fakeredis
 import jwt as pyjwt
 import pytest
+import redis
 from flask_jwt_extended import create_access_token, create_refresh_token, decode_token, jwt_required
 from sqlalchemy.exc import OperationalError
 
+from app import realtime
 from app.extensions import db, socketio
 from app.models import Difficulty, Follow, Gender, Location, Role, User
 from app.realtime import ADMINS_ROOM, disconnect_user_sockets, location_room, user_room
@@ -335,3 +338,294 @@ def test_rest_blocklist_hook_rejects_revoked_and_fails_closed(make_app, redis_cl
 
     init_redis("", client=fakeredis.FakeRedis(server=server, decode_responses=True))
     assert http.get("/api/_test/protected", headers=headers).status_code == 401
+
+
+# --- changes while a socket connects, and token expiry ------------------------------------
+
+
+def wait_until(condition, timeout=5.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.01)
+    return condition()
+
+
+@pytest.fixture
+def confirmations(monkeypatch):
+    """Outcomes of every authorisation: the connect handler first, then the supervisor."""
+    outcomes = []
+    real = realtime._authorize
+
+    def authorize(token):
+        try:
+            result = real(token)
+        except Exception as exc:
+            outcomes.append(exc.__class__.__name__)
+            raise
+        outcomes.append("ok")
+        return result
+
+    monkeypatch.setattr(realtime, "_authorize", authorize)
+    return outcomes
+
+
+def _log_out(app, redis_client, user_id, token):
+    claims = decode_token(token)
+    auth.revoke_token(redis_client, claims["jti"], claims["exp"])
+
+
+def _delete_user(app, redis_client, user_id, token):
+    db.session.delete(db.session.get(User, user_id))
+    db.session.commit()
+
+
+def _change_role(app, redis_client, user_id, token):
+    db.session.get(User, user_id).role = Role.READER
+    db.session.commit()
+
+
+def _unfollow(app, redis_client, user_id, token):
+    db.session.query(Follow).filter_by(user_id=user_id).delete()
+    db.session.commit()
+
+
+@pytest.mark.parametrize("change", [_log_out, _delete_user, _change_role, _unfollow])
+@pytest.mark.parametrize("moment", ["before-tracking", "after-tracking"])
+def test_change_during_connect_is_not_lost(
+    app, redis_client, monkeypatch, confirmations, change, moment
+):
+    """The change and its disconnect request arrive while the connect handler still runs."""
+    user_id = add_user(app, Role.ADMIN)
+    with app.app_context():
+        location = Location(
+            author_id=add_user(app),
+            name="Dunav",
+            latitude=45.0,
+            longitude=20.0,
+            water_type="river",
+            difficulty=Difficulty.BEGINNER,
+        )
+        db.session.add(location)
+        db.session.flush()
+        db.session.add(Follow(user_id=user_id, location_id=location.id))
+        db.session.commit()
+    token = token_for(app, user_id)
+    known = []
+
+    def interfere():
+        if known:
+            return
+
+        def run():
+            with app.app_context():
+                change(app, redis_client, user_id, token)
+                known.append(disconnect_user_sockets(user_id))
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        thread.join()
+
+    if moment == "before-tracking":
+        real_authorize = realtime._authorize
+
+        def authorize_then_change(value):
+            result = real_authorize(value)
+            interfere()
+            return result
+
+        monkeypatch.setattr(realtime, "_authorize", authorize_then_change)
+    else:
+        real_join = realtime.join_room
+
+        def change_then_join(room):
+            interfere()
+            real_join(room)
+
+        monkeypatch.setattr(realtime, "join_room", change_then_join)
+
+    client = connect(app, token)
+    assert wait_until(lambda: not client.is_connected())
+    assert known == [0 if moment == "before-tracking" else 1]
+    assert len(confirmations) == 2
+    assert wait_until(lambda: redis_client.keys("ws:user:*") == [])
+
+
+def test_unchanged_authorisation_is_confirmed_once(app, confirmations):
+    client = connect(app, token_for(app, add_user(app)))
+    assert wait_until(lambda: len(confirmations) == 2)
+    time.sleep(0.1)
+    assert confirmations == ["ok", "ok"]
+    assert client.is_connected()
+
+
+def test_socket_is_closed_if_it_cannot_be_confirmed(app, monkeypatch):
+    real = realtime._authorize
+    results = iter([real])
+
+    def fail_second_time(token):
+        check = next(results, None)
+        if check is None:
+            raise redis.ConnectionError("down")
+        return check(token)
+
+    monkeypatch.setattr(realtime, "_authorize", fail_second_time)
+    client = connect(app, token_for(app, add_user(app)))
+    assert wait_until(lambda: not client.is_connected())
+
+
+def test_socket_is_disconnected_when_its_token_expires(app, redis_client):
+    user_id = add_user(app)
+    anonymous = connect(app)
+    lasting = connect(app, token_for(app, user_id))
+    token = token_for(app, user_id, expires_delta=timedelta(seconds=2))
+    with app.app_context():
+        expires_at = decode_token(token)["exp"]
+    expiring = connect(app, token)
+    assert expiring.is_connected()
+
+    assert wait_until(lambda: not expiring.is_connected())
+    assert expires_at <= time.time() < expires_at + 1
+    assert not connect(app, token).is_connected()
+    assert lasting.is_connected()
+    assert anonymous.is_connected()
+    assert redis_client.scard(keys.user_sockets(user_id)) == 1
+
+
+def test_supervisor_ends_with_the_connection(app, monkeypatch):
+    finished = threading.Event()
+    real = realtime._supervise
+
+    def supervise(*args):
+        real(*args)
+        finished.set()
+
+    monkeypatch.setattr(realtime, "_supervise", supervise)
+    client = connect(app, token_for(app, add_user(app)))
+    assert not finished.wait(0.2)
+    client.disconnect()
+    assert finished.wait(5)
+
+
+# --- connections that stay pending (the connect handler is slow to finish) ----------------
+
+
+@pytest.fixture
+def pending(app, monkeypatch):
+    """Start a connection whose handler blocks after joining its rooms.
+
+    Returns (sid, finish); finish() lets the handler complete and returns the client."""
+    entered, release = threading.Event(), threading.Event()
+    threads = []
+
+    def blocking_emit(*_args, **_kwargs):
+        entered.set()
+        assert release.wait(10)
+
+    def start(token):
+        sids, clients = [], []
+        real_start = socketio.start_background_task
+
+        def remember_sid(target, *args):
+            sids.append(args[1])
+            return real_start(target, *args)
+
+        monkeypatch.setattr(socketio, "start_background_task", remember_sid)
+        monkeypatch.setattr(realtime, "emit", blocking_emit)
+        thread = threading.Thread(target=lambda: clients.append(connect(app, token)))
+        threads.append(thread)
+        thread.start()
+        assert entered.wait(5)
+
+        def finish():
+            release.set()
+            thread.join(5)
+            return clients[0]
+
+        return sids[0], finish
+
+    yield start
+    release.set()
+    for thread in threads:
+        thread.join(5)
+
+
+def members(room) -> set[str]:
+    return {sid for sid, _ in socketio.server.manager.get_participants("/", room)}
+
+
+@pytest.mark.parametrize("change", [None, _log_out, _delete_user, _change_role])
+def test_connection_pending_past_the_timeout_loses_its_rooms(
+    app, redis_client, monkeypatch, pending, change
+):
+    monkeypatch.setattr(realtime, "_CONNECT_TIMEOUT", 0.3)
+    user_id = add_user(app, Role.ADMIN)
+    token = token_for(app, user_id)
+    sid, finish = pending(token)
+    assert sid in members(ADMINS_ROOM)
+    if change is not None:
+        with app.app_context():
+            change(app, redis_client, user_id, token)
+            assert disconnect_user_sockets(user_id) == 1  # ignored by a pending connection
+
+    # Access ends although the connection is still pending...
+    assert wait_until(lambda: sid not in members(ADMINS_ROOM) | members(user_room(user_id)))
+    assert not socketio.server.manager.is_connected(sid, "/")
+    # ...and it is disconnected as soon as it completes, however late that is.
+    time.sleep(0.2)
+    client = finish()
+    assert wait_until(lambda: not client.is_connected())
+    assert sid not in members(ADMINS_ROOM) | members(user_room(user_id))
+
+
+def test_token_expiry_ends_access_of_a_pending_connection(app, pending):
+    user_id = add_user(app, Role.ADMIN)
+    token = token_for(app, user_id, expires_delta=timedelta(seconds=2))
+    with app.app_context():
+        expires_at = decode_token(token)["exp"]
+    sid, finish = pending(token)
+    assert sid in members(ADMINS_ROOM)
+    assert wait_until(lambda: sid not in members(ADMINS_ROOM) | members(user_room(user_id)))
+    assert expires_at <= time.time() < expires_at + 1
+    client = finish()
+    assert wait_until(lambda: not client.is_connected())
+
+
+@pytest.mark.parametrize("change", [None, _log_out, _change_role])
+def test_connection_completing_within_the_timeout(app, redis_client, pending, change):
+    user_id = add_user(app, Role.ADMIN)
+    token = token_for(app, user_id)
+    sid, finish = pending(token)
+    if change is not None:
+        with app.app_context():
+            change(app, redis_client, user_id, token)
+            disconnect_user_sockets(user_id)
+    time.sleep(0.2)
+    client = finish()
+    if change is None:
+        time.sleep(0.2)
+        assert client.is_connected()
+        assert sid in members(ADMINS_ROOM) & members(user_room(user_id))
+    else:
+        assert wait_until(lambda: not client.is_connected())
+        assert sid not in members(ADMINS_ROOM) | members(user_room(user_id))
+
+
+def test_failing_handler_refuses_the_connection_and_ends_supervision(app, monkeypatch):
+    finished = threading.Event()
+    real = realtime._supervise
+
+    def supervise(*args):
+        real(*args)
+        finished.set()
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("emit failed")
+
+    monkeypatch.setattr(realtime, "_supervise", supervise)
+    monkeypatch.setattr(realtime, "emit", fail)
+    admin_id = add_user(app, Role.ADMIN)
+    assert not connect(app, token_for(app, admin_id)).is_connected()
+    assert finished.wait(5)
+    assert members(ADMINS_ROOM) | members(user_room(admin_id)) == set()

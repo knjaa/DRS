@@ -39,9 +39,13 @@ Hard boundaries:
   (`load_config`, `APP_ENV` = development/testing/production, decision D16). Add new settings
   there and to `.env.example`; validate anything security-relevant for production. Never
   hard-code or commit secrets or `.env` files, and never log secret values or connection URLs.
-- Authorise from the database, never from JWT claims. Socket.IO connections are authenticated
-  in `app/services/auth.py`; code that logs a user out, deletes a user or changes a role must
-  call `realtime.disconnect_user_sockets(user_id)` after committing (docs/architecture.md §3.8).
+- Authorise from the database, never from JWT claims. Protect REST endpoints with
+  `auth_required`, `roles_required(Role.X)` and `require_owner(row.author_id)` from
+  `app/api/authorization.py` (examples in docs/architecture.md §3.10), not plain
+  `jwt_required()`; failures follow the `Error` schema in docs/api/openapi.yaml. Socket.IO
+  connections are authenticated in `app/services/auth.py`; code that logs a user out,
+  deletes a user or changes a role must call `realtime.disconnect_user_sockets(user_id)` after
+  committing (docs/architecture.md §3.8).
 - Render deployment (docs/deployment-render.md, D18): `engine/deploy/render-start.sh` migrates,
   then supervises gunicorn and the RQ worker in one container. Keep it working when changing
   entry points, and keep Redis clients bounded (`extensions.redis_from_url`; Key Value Free

@@ -32,6 +32,8 @@ from sqlalchemy.exc import ArgumentError
 ENVIRONMENTS = ("development", "testing", "production")
 DEFAULT_ENVIRONMENT = "production"
 
+# Fixed by the API contract (D7; `expires_in` is the constant 3600), so not configurable.
+ACCESS_TOKEN_LIFETIME = timedelta(minutes=60)
 MIN_SECRET_LENGTH = 32
 # Substrings that mark a value as a template placeholder or a well-known weak secret.
 _PLACEHOLDER_MARKERS = ("change-me", "changeme", "change_me", "dev-only", "placeholder", "example")
@@ -132,6 +134,9 @@ def load_config(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
             errors.append("SECRET_KEY and JWT_SECRET_KEY must be different")
         if flag("FLASK_DEBUG", False):
             errors.append("FLASK_DEBUG must not be enabled in production")
+    # Older .env files set this. Refuse another value instead of silently ignoring it.
+    if optional("JWT_ACCESS_MINUTES", "60") != "60":
+        errors.append("JWT_ACCESS_MINUTES is fixed at 60 by the API contract; remove the variable")
     _check_database_url(database_var, database_url, errors, production=production)
     _check_redis_url(redis_url, errors)
     _check_cors_origins(cors_origins, errors, production=production)
@@ -142,7 +147,7 @@ def load_config(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         "TESTING": testing,
         "SECRET_KEY": secret_key,
         "JWT_SECRET_KEY": jwt_secret_key,
-        "JWT_ACCESS_TOKEN_EXPIRES": timedelta(minutes=number("JWT_ACCESS_MINUTES", "60", int, 1)),
+        "JWT_ACCESS_TOKEN_EXPIRES": ACCESS_TOKEN_LIFETIME,
         "SQLALCHEMY_DATABASE_URI": database_url,
         "SQLALCHEMY_ENGINE_OPTIONS": {} if testing else {"pool_pre_ping": True},
         "REDIS_URL": redis_url,
