@@ -32,7 +32,11 @@ def create_app(
     db.init_app(app)
     migrate.init_app(app, db, directory=str(MIGRATIONS_DIR))
     jwt.init_app(app)
-    init_redis(app.config["REDIS_URL"], client=redis_client)
+    init_redis(
+        app.config["REDIS_URL"],
+        client=redis_client,
+        max_connections=app.config.get("REDIS_MAX_CONNECTIONS", 10),
+    )
     socketio.init_app(
         app,
         message_queue=app.config["SOCKETIO_MESSAGE_QUEUE"],

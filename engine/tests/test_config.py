@@ -135,6 +135,8 @@ def test_diagnostics_can_be_enabled_explicitly_in_production():
         ("JWT_ACCESS_MINUTES", "0", "at least 1"),
         ("SMTP_PORT", "smtp", "must be a int"),
         ("SMTP_USE_TLS", "maybe", "true or false"),
+        ("REDIS_MAX_CONNECTIONS", "many", "must be a int"),
+        ("REDIS_MAX_CONNECTIONS", "1", "at least 2"),
     ],
 )
 def test_numbers_and_flags_are_validated_in_every_environment(name, value, reason):

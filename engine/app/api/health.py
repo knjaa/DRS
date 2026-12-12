@@ -1,9 +1,9 @@
-from flask import Blueprint, current_app, jsonify
-from redis import Redis
+from flask import Blueprint, jsonify
 from rq import Worker
 from sqlalchemy import text
 
 from ..extensions import db, get_redis
+from ..services.jobs import get_queue
 from ..services.schema import schema_status
 
 bp = Blueprint("health", __name__)
@@ -28,7 +28,9 @@ def health():
     except Exception as exc:
         checks["redis"] = f"error: {exc.__class__.__name__}"
     try:
-        workers = Worker.count(connection=Redis.from_url(current_app.config["REDIS_URL"]))
+        # Reuse the queue's pooled connection: a new client per health probe would churn
+        # connections against the hosted Redis connection cap.
+        workers = Worker.count(connection=get_queue().connection)
         checks["workers"] = workers
     except Exception:
         checks["workers"] = 0
