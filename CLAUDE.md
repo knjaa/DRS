@@ -7,7 +7,7 @@ see [CONTRIBUTING.md](CONTRIBUTING.md) for the same rules in more detail.
 
 DRS 2026/27 course project: a fishing location and catch sharing platform. The source of truth
 for requirements, data ownership and decisions is [docs/architecture.md](docs/architecture.md)
-(requirement map in §5, decisions D1–D14 in §6, pending work order in §8). Read the relevant
+(requirement map in §5, decisions D1–D18 in §6, pending work order in §8). Read the relevant
 section before changing behaviour.
 
 ## Architecture (do not change without an explicit request)
@@ -42,6 +42,9 @@ Hard boundaries:
 - Authorise from the database, never from JWT claims. Socket.IO connections are authenticated
   in `app/services/auth.py`; code that logs a user out, deletes a user or changes a role must
   call `realtime.disconnect_user_sockets(user_id)` after committing (docs/architecture.md §3.8).
+- Render deployment (docs/deployment-render.md, D18): `engine/deploy/render-start.sh` migrates,
+  then supervises gunicorn and the RQ worker in one container. Keep it working when changing
+  entry points, and keep Redis clients bounded (`extensions.redis_from_url`, 30-connection cap).
 - `/api/system/*` is diagnostics only (D15): disabled by default in production. Do not build
   product features on it.
 

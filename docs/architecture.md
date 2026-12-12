@@ -256,7 +256,7 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
 | R29 | Client + server validation; hashed passwords | Client + Engine | — | — | pending |
 | R30 | Config in env vars; CORS limited to client URL | Engine `config.py` | — | `.env` | done; per-environment validation (`APP_ENV`, D16) |
 | R31 | Use a virtual environment | Engine | — | — | documented in README |
-| R32 | Optional cloud deployment (Render/Neon/Upstash/Cloudinary) | all | — | — | out of scope for bootstrap |
+| R32 | Optional cloud deployment (Render/Neon/Redis Cloud/Cloudinary) | Engine + worker container, `render.yaml` | — | — | in progress: Engine/worker on Render Free ([deployment-render.md](deployment-render.md), D18); Vercel and Cloudinary pending |
 
 ## 6. Decisions (where the spec leaves a choice open)
 
@@ -279,6 +279,7 @@ them on purpose. Nothing is dropped, reset or stamped automatically. To adopt on
 | D15 | `/api/system/*` diagnostics only when `SYSTEM_DIAGNOSTICS_ENABLED` (off by default in production), pings validated and rate-limited, job status limited to ping jobs | Keeps the round-trip demo and smoke test without exposing job results or an unbounded job queue in production |
 | D16 | `APP_ENV` = development / testing / production; production validates secrets, URLs and CORS at start-up and defaults when `APP_ENV` is unset | A forgotten variable stops the deployment instead of running with development fallbacks; Compose sets `development` explicitly |
 | D17 | Socket.IO authorisation from the database at connect time, plus forced reconnect (`disconnect_user_sockets`) on logout, deletion and role change | JWT claims can be stale or forged by a holder of an old token; one reconnect path re-authorises sockets on every replica (§3.8) |
+| D18 | Demonstration deployment runs Engine and worker as two supervised processes in one Render Free container (`engine/deploy/render-start.sh`), migrating first; bounded Redis pools (`REDIS_MAX_CONNECTIONS`) | Render Free has no background workers or pre-deploy step and allows 512 MB; Redis Cloud Free allows 30 connections. Compose keeps separate services ([deployment-render.md](deployment-render.md)) |
 
 ## 7. Repository layout
 
@@ -295,11 +296,13 @@ engine/            Flask Engine + RQ worker (same image)
     config.py      per-environment configuration and validation
   migrations/      Alembic environment and revisions (versions/)
   tests/           pytest unit tests
+  deploy/          render-start.sh: Render start command (migrate, supervise gunicorn + worker)
   wsgi.py          Engine entry point (gunicorn / dev server / flask CLI)
   worker.py        Worker entry point
 docs/              architecture (this file)
 scripts/           smoke / integration test (REST, worker, Socket.IO through nginx)
 docker-compose.yml all components
+render.yaml        Render Blueprint (demonstration deployment)
 ```
 
 ## 8. Pending work (after bootstrap)

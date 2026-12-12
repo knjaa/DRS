@@ -15,10 +15,26 @@ socketio = SocketIO(async_mode="threading")
 _redis: redis.Redis | None = None
 
 
-def init_redis(url: str, client: redis.Redis | None = None) -> redis.Redis:
+# Seconds a caller waits for a free pooled connection before getting a ConnectionError.
+REDIS_POOL_TIMEOUT = 2
+
+
+def redis_from_url(url: str, max_connections: int, **kwargs) -> redis.Redis:
+    """Redis client whose pool holds at most `max_connections`; callers wait when it is full."""
+    # Redis.from_url() always builds a plain ConnectionPool (which raises when full), so the
+    # blocking pool is created explicitly.
+    pool = redis.BlockingConnectionPool.from_url(
+        url, max_connections=max_connections, timeout=REDIS_POOL_TIMEOUT, **kwargs
+    )
+    return redis.Redis(connection_pool=pool)
+
+
+def init_redis(
+    url: str, client: redis.Redis | None = None, max_connections: int = 10
+) -> redis.Redis:
     """Create the shared Redis client. Tests pass `client` (e.g. fakeredis) instead of a URL."""
     global _redis
-    _redis = client or redis.Redis.from_url(url, decode_responses=True, socket_timeout=2)
+    _redis = client or redis_from_url(url, max_connections, decode_responses=True, socket_timeout=2)
     return _redis
 
 

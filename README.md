@@ -150,6 +150,12 @@ events are fanned out through Redis. Example split:
 - **Machine C:** run `client` with `ENGINE_UPSTREAM=<machine B IP>:5000` and add the client URL
   to `CORS_ORIGINS`.
 
+## Cloud deployment (demonstration)
+
+The Engine and worker deploy to Render Free as one Docker container (Neon PostgreSQL, Redis
+Cloud); settings, environment variables, resource budget and known limitations, including the
+missing TLS to Redis Cloud Free, are in [docs/deployment-render.md](docs/deployment-render.md).
+
 ## Directory map
 
 ```

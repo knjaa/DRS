@@ -130,6 +130,10 @@ def load_config(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         "SQLALCHEMY_DATABASE_URI": database_url,
         "SQLALCHEMY_ENGINE_OPTIONS": {} if testing else {"pool_pre_ping": True},
         "REDIS_URL": redis_url,
+        # Upper bound per Redis connection pool (Engine cache/auth pool, RQ producer pool). Hosted
+        # free tiers cap total client connections, so a full pool makes callers wait briefly
+        # instead of opening more connections.
+        "REDIS_MAX_CONNECTIONS": number("REDIS_MAX_CONNECTIONS", "10", int, 2),
         # Redis pub/sub lets the worker and other Engine replicas emit to our clients (D6).
         # Unit tests run a single in-process server, so they need no message queue.
         "SOCKETIO_MESSAGE_QUEUE": None if testing else redis_url,
