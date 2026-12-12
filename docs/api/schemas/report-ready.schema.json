@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "report:ready",
+  "x-implementation-status": "proposed",
+  "x-development-only": false,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "job_id"
+  ],
+  "properties": {
+    "job_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9-]+$(?![\\s\\S])"
+    }
+  },
+  "examples": [
+    {
+      "job_id": "6a518a4f-008a-44b2-af02-ce010d165896"
+    }
+  ]
+}

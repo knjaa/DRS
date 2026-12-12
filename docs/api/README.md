@@ -1,0 +1,183 @@
+# DRS REST and Socket.IO contracts
+
+See [Socket.IO](websocket.md) for connection behavior, room access, delivery limits,
+event examples and [payload schemas](schemas/). The two system events are implemented.
+The three business events are proposals. Only system:pong uses development diagnostics.
+
+[openapi.yaml](openapi.yaml) is the English OpenAPI 3.1.0 contract for the Client and Engine.
+Open it with a local OpenAPI 3.1 preview or read the YAML directly. The relative server is
+`/api` on the Engine origin. In [http.js](../../client/src/api/http.js) pass only the path
+after that prefix. In Docker nginx proxies the request. In the cloud VITE_API_BASE selects
+the Engine. Avoid sending requests from a preview to the demonstration deployment.
+
+## Status and scope
+
+- `x-implementation-status: implemented` describes the current Flask routes.
+  Health is public. Both operations marked `x-development-only: true` are diagnostics
+  (D15), disabled by default in production. Their absence means Flask can return its ordinary
+  404. The ping result includes development process metadata. Never reuse it for business jobs.
+- `x-implementation-status: proposed` describes a future operation for review. No complete
+  business wire contract has recorded team approval yet. Architecture §3 already specifies
+  login/logout, role submission and decision, logging a catch, forecast and report flows.
+  Keep those decisions. Payload details remain drafts. Record any future approval here by
+  operation ID and review link while keeping the implementation status proposed until shipped.
+- The document version tracks contract revisions. There is no version segment in the URL.
+  Examples use synthetic independent snapshots. Binary examples illustrate a filename or
+  signature, not an actual upload or a usable report.
+
+## Run the checks
+
+From the repository root, in a Python 3.12 virtual environment, run
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r docs/api/requirements.txt
+python -m pytest -q docs/api/
+ruff check --config engine/pyproject.toml docs/api/
+ruff format --check --config engine/pyproject.toml docs/api/
+```
+
+Or use an isolated environment with uv
+
+```powershell
+uv run --isolated --python 3.12 --with-requirements docs/api/requirements.txt python -m pytest -q docs/api/
+```
+
+For Docker, use a disposable runner with only the required source and manifests mounted read-only.
+This installs development dependencies inside the container only. The initial install needs
+package network access. The tests use no cloud credentials or external services.
+
+```powershell
+docker run --rm `
+  -v "${PWD}/docs/api:/repo/docs/api:ro" `
+  -v "${PWD}/engine/app:/repo/engine/app:ro" `
+  -v "${PWD}/engine/requirements.txt:/repo/engine/requirements.txt:ro" `
+  -v "${PWD}/engine/requirements-dev.txt:/repo/engine/requirements-dev.txt:ro" `
+  -w /repo -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim `
+  sh -c "pip install -q -r docs/api/requirements.txt && python -m pytest -q -p no:cacheprovider docs/api/"
+```
+
+The standard [Compose test runner](../../docker-compose.test.yml) mounts only engine/.
+This separate suite is outside its discovery tree and outside the existing CI jobs.
+Run it explicitly alongside the [normal checks](../../CONTRIBUTING.md). A missing contract
+fails collection. PyYAML rejects duplicate keys through the test loader, openapi-spec-validator
+checks the OAS document and jsonschema checks Draft 2020-12 samples and negative cases.
+The Flask tests register real blueprints in a minimal app with fake Redis and patched SQL
+and migration checks. They cover current routes only. They cannot certify production
+connectivity, delivery, permissions on future endpoints or PDF contents.
+The [Socket.IO suite](test_websocket_contracts.py) checks standalone schemas against
+OpenAPI, exercises the current connect handler and captures the diagnostic task output.
+It does not prove business event delivery, live WebSocket transport or access enforcement
+across replicas. Keep the separate local integration smoke test.
+
+## Client and server conventions
+
+- Use snake_case, positive integer IDs, string job IDs and diagnostic SIDs, ISO dates and
+  RFC 3339 UTC timestamps. Send enum values in lowercase (Python values, not SQL labels).
+  Omit unchanged PATCH fields. Send null only when the schema permits it. Do not send
+  owner IDs, computed values or roles. Validate on both sides. Server checks prevail.
+- Empty `security` and `x-roles` allow anonymous access. Otherwise send a Bearer access JWT.
+  Validate signature, expiry, type, revocation and account existence. Resolve the current
+  role in PostgreSQL for every protected operation. Enforce ownership separately.
+  Admin has no implicit override on fishing resources. Never use a role claim to grant access.
+- D7 sets a 60-minute access token. Login failures for unknown email and wrong password
+  share one response. The third failure within 15 minutes starts a 15-minute lock.
+  Respect Retry-After in seconds. Revoke until expiration on logout. Reauthorize sockets
+  after logout, account deletion and role changes per D17.
+- Business errors require human-readable `error` for ApiError and a stable `code`.
+  Optional `details` maps field names to message arrays. Use 400 for unreadable input,
+  401 for credentials or invalid sessions, 403 for denied permissions, 404 for missing
+  resources, 409 for state conflicts, 413/415 for size/type and 422 for field constraints.
+  A network failure reported as status 0 by the wrapper is not an HTTP response.
+  Flask-JWT-Extended 4.7.1 defaults to `msg` and can return 422 for invalid tokens,
+  401 for missing, expired or revoked tokens. The Engine registers a blocklist callback,
+  without business error normalization. Agree on mapping with the auth owner before rollout.
+  Existing health and diagnostics retain their own bodies. Accept health 503 explicitly.
+- Use FormData with repeated field names for arrays and omit the Content-Type header so
+  the browser supplies the boundary. Parse typed parts before validation. Send bytes only,
+  never a storage URL. Check size, signature and type in Engine (D19).
+  Append one text part per species or tag. Send numbers as decimal text using a dot.
+  Resolve returned root-relative image paths against the Engine origin. Cloudinary returns
+  HTTPS URLs. Actual local file serving remains pending. The schema checks URL shape,
+  not reachability or trust. Validate uploads independently of the example filenames.
+- A successful mutation commits before notifications. Invalidate dependent rankings after
+  location, rating, favorite or cascading account changes (architecture §3.7). Recompute
+  affected catch records and author aggregates. RQ handles emails, scoring and PDF work.
+  Never roll back a committed operation because email delivery failed. Do not retry a
+  write blindly after an ambiguous network failure.
+- For reports, POST once, then GET the returned job ID under /reports, including after
+  reconnect. For 202 wait Retry-After seconds and retry for at most two minutes, then
+  offer a manual status check. A ready notification is a hint. Stop on PDF or error.
+  The existing wrapper reads text. Coordinate a binary response mode that preserves JSON
+  errors and Bearer headers before shipping. Reading Content-Disposition across origins
+  requires exposing that header. Avoid public file links and /system/jobs.
+
+## Requirement coverage
+
+IDs refer to [architecture §5](../architecture.md). This table maps responsibilities.
+It does not mark any feature complete.
+
+| ID | Contract or owning mechanism |
+|---|---|
+| R1 | React/Vite consumption through http.js and socket.js |
+| R2 | Flask blueprints, getHealth and every REST operation |
+| R3 | SQLAlchemy, Alembic and getHealth migration status |
+| R4 | Engine cache registry, listLocations, rankAuthors and getForecast |
+| R5 | login and bearerAuth |
+| R6 | login lockout and Retry-After |
+| R7 | logout and D17 reauthorization |
+| R8 | register and UserPrivate |
+| R9 | requestAuthor, myRoleRequests, listRoleRequests, decideRoleRequest |
+| R10 | decideRoleRequest queues email |
+| R11 | requestAuthor triggers role_request:new for admins |
+| R12 | listUsers and deleteUser |
+| R13 | getProfile, updateProfile and replaceAvatar |
+| R14 | createLocation, listLocations and getLocation |
+| R15 | updateLocation and deleteLocation |
+| R16 | rateLocation, listFavorites, addFavorite, removeFavorite and createComment |
+| R17 | myCatches, listCatches, createCatch, getCatch, updateCatch, deleteCatch and getRecord |
+| R18 | getForecast and ForecastDay |
+| R19 | getForecast merges score_day output by date |
+| R20 | getForecast fresh, stale and unavailable variants |
+| R21 | listFollows, addFollow, removeFollow and createCatch triggering catch:new |
+| R22 | listComments and createComment with author email |
+| R23 | getAuthor and AuthorProfile |
+| R24 | getStatistics, createReport and getReport |
+| R25 | listLocations sorted by popularity, rankAuthors, getForecast and write invalidation |
+| R26 | RQ side effects above, enqueuePing and getPing for development only |
+| R27 | Docker Compose and image definitions, no additional API |
+| R28 | Stateless Engine replicas and Redis message queue, architecture §1 |
+| R29 | Request schemas, client/server checks and server password hashing |
+| R30 | Environment validation and CORS, D16 |
+| R31 | Python virtual environment, setup in the root README |
+| R32 | getHealth and [deployment guide](../deployment-render.md), D18–D19 |
+
+## Open decisions for review
+
+The rules below and all proposed operations are drafts. In particular, agree on how
+to clear all tags in multipart PATCH (omission preserves the old value), how a changed
+email affects active sessions, and how to handle a committed write if a subsequent
+notification or session refresh fails. Public catch reads and follower-only alerts
+have different audiences. Confirm whether publishing user IDs there is appropriate.
+
+| Owner | Proposed resolution |
+|---|---|
+| Client and API owners | Keep paths and methods as specified. Public reads include locations, comments, catches by location, forecast and authors. Individual diary entries remain owner-only. Review anonymous visibility and author self-comments. |
+| Auth | Use access_token, token_type and expires_in in seconds. Registration requires password although the PDF registration list omits it. Propose 8–128 characters and no role input. Confirm email normalization, profile email changes, login lock timing and default JWT error mapping. |
+| All API owners | Agree on the Error schema, status/code pairs, field details and one-based page/page_size with items and total (20 default, 100 maximum). Confirm filter names and ordering. |
+| Profiles and storage | Require location image on creation, optional avatar, catch and comment images. Use multipart with repeated arrays and optional image replacement on PATCH. Confirm Cloudinary deletion identifier handling since models store URLs. |
+| Locations | Require the PDF descriptive fields even where legacy columns allow null. Require positive recommended_anglers and a nonempty target_fish list despite its empty database default. Tags may be omitted. Confirm free-text categories and whether a separate bait field is needed alongside equipment. |
+| Roles and admin | One pending request per reader, conflict on duplicates or repeated decisions. Require a rejection reason despite nullable storage. Confirm cascade consequences and admin account deletion policy. |
+| Ratings and follows | One updatable rating per non-owner. Rank popular locations by favorite count. Keep favorites separate from follows. Refresh all live sessions after committed follow changes. |
+| Catches | JSON numbers with storage precision, kg to three places and cm to one. Reject future dates. Lowest ID wins equal weight. Largest author catch means their own recorded catch. |
+| Authors and reports | Average rated location averages equally, exclude unrated authors from ranking, break ties by ID. Confirm species normalization, alphabetical ties, totals excluding admins and full author location lists. |
+| Worker and UI | Bound scoring wait with inline fallback per §3.4. Review PDF owner-only downloads, progress states, polling limit, five-minute retention and ephemeral file loss. Track owner and terminal state long enough to distinguish 404 from 410. |
+
+## Changing a contract
+
+Discuss changes with the Client and Engine owners using the requirement and operation IDs.
+Update the schema, examples, negative tests and this mapping together. Flag breaking changes
+and coordinate rollout before removing fields. Compare the Flask route and response tests
+before moving an operation to implemented. Keep the actual feature status in architecture §5
+separate. Follow [CONTRIBUTING.md](../../CONTRIBUTING.md) for branch and PR checks.

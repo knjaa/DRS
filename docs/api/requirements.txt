@@ -1,0 +1,5 @@
+# Development only. Reuse Flask, RQ, fakeredis and pytest from the Engine test environment.
+-r ../../engine/requirements-dev.txt
+openapi-spec-validator==0.7.2
+PyYAML==6.0.3
+jsonschema==4.25.1
