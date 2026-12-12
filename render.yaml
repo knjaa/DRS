@@ -33,3 +33,6 @@ services:
         value: "25"
       - key: MALLOC_ARENA_MAX
         value: "2"
+      # Optional integrations (D19), set in the dashboard when activating them, not here:
+      # STORAGE_BACKEND=cloudinary + CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET
+      # EMAIL_BACKEND=brevo + BREVO_API_KEY, BREVO_SENDER_EMAIL (+ optional BREVO_SENDER_NAME)

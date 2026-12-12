@@ -74,8 +74,47 @@ Neon shows connection strings starting with `postgresql://`; replace the scheme 
 `postgresql+psycopg://` (the Engine uses psycopg 3). Keep `sslmode=require`.
 
 Do **not** set `SYSTEM_DIAGNOSTICS` (the `/api/system/*` endpoints stay disabled, D15) or
-`FLASK_DEBUG` (rejected in production). E-mail (`SMTP_*`), Cloudinary and Vercel are configured
-in later tasks; until then e-mail jobs have no working SMTP server.
+`FLASK_DEBUG` (rejected in production). Vercel is configured in a later task.
+
+## Image storage (Cloudinary) and e-mail (Brevo)
+
+Both integrations are **opt-in** (D19). Without the variables below the service keeps running as
+before: images on the ephemeral local disk, e-mail over SMTP (no working server on Render). Set
+a backend together with its credentials; selecting a backend without valid credentials stops
+start-up with a message naming the missing variables (never their values). Add them in the
+Render dashboard (Environment), not in `render.yaml`, then redeploy.
+
+| Variable | Value | Activates |
+|---|---|---|
+| `STORAGE_BACKEND` | `cloudinary` | Cloudinary image storage |
+| `CLOUDINARY_CLOUD_NAME` | cloud name from the Cloudinary console | |
+| `CLOUDINARY_API_KEY` | API key | |
+| `CLOUDINARY_API_SECRET` | API secret (secret) | |
+| `MAX_IMAGE_BYTES` | optional, default `5242880` (5 MiB) | upload size limit (both backends) |
+| `EMAIL_BACKEND` | `brevo` | Brevo transactional e-mail |
+| `BREVO_API_KEY` | Brevo API v3 key, `xkeysib-...` (secret; not the SMTP key) | |
+| `BREVO_SENDER_EMAIL` | a sender address verified in Brevo | |
+| `BREVO_SENDER_NAME` | optional, default `DRS` | |
+
+**Images.** `app/services/storage.py` uploads with a request signed by the API secret (no
+unsigned upload preset; the secret never leaves the server). The Engine sends only bytes it
+received and validated itself: JPEG, PNG or WebP, declared type matching the file signature,
+at most `MAX_IMAGE_BYTES`. Each upload gets a new random public id `drs/<32 hex>` with
+`overwrite=false` and `allowed_formats=jpg,png,webp`; the stored identifier and `https://`
+`secure_url` are returned. Deletion accepts only identifiers of that form. Cloudinary's
+upload API uses SHA-1 signatures by default; keep that account setting.
+
+**E-mail.** `send_email(to, subject, body)` still runs in the RQ worker; with `brevo` it calls
+`POST https://api.brevo.com/v3/smtp/email` (5 s connect, 15 s read timeout). Timeouts,
+connection errors, HTTP 408/429 and 5xx are retryable (the job's `Retry` policy applies); other
+4xx responses (invalid key, unverified sender, bad recipient, no credits) fail the job at once
+without retries. The API key is read by the worker from its environment; job payloads in Redis
+contain only the recipient, subject and body. Logs and job errors contain the HTTP status and
+Brevo's error code, never the key, headers, subject or body.
+
+**Duplicate delivery.** Brevo has no idempotency key. If Brevo accepts a message but the
+response is lost (read timeout, connection reset, the instance stopping mid-job), the retry
+sends it a second time. Write notifications so that an occasional duplicate is harmless.
 
 ## Resource budget
 
@@ -92,12 +131,14 @@ for a free connection instead of opening more (`REDIS_MAX_CONNECTIONS`):
 | Engine cache/auth/blocklist pool | ≤ `REDIS_MAX_CONNECTIONS` (4) |
 | Engine RQ producer pool (enqueue, worker count in `/api/health`) | ≤ `REDIS_MAX_CONNECTIONS` (4) |
 | Engine Socket.IO message queue (pub/sub listener + publish) | 2 |
-| RQ worker (queue + command channel) | 2 |
+| RQ worker (queue + command channel + scheduler for delayed retries) | 3 |
 | Running job (its own app pool and Socket.IO emitter) | about 2 |
-| **Worst case per instance** | **about 14** |
+| **Worst case per instance** | **about 15** |
 
-Measured idle: 6 connections; 7 after the load burst; no rejected connections. During a deploy
-Render briefly runs the old and the new instance side by side, so the worst case stays under 30.
+Measured idle: 6 connections before the scheduler was enabled (7 after a load burst), one more
+with it; no rejected connections. During a deploy Render briefly runs the old and the new
+instance side by side; the theoretical worst case of both together reaches the 30-connection
+cap, so lower `REDIS_MAX_CONNECTIONS` to `3` if "max number of clients reached" ever appears.
 
 **Operations (100/s).** The RQ worker blocks on the queue instead of polling, Socket.IO listens
 with a blocking subscription, and caches are read-through, so idle load is a few operations per
@@ -122,7 +163,9 @@ the Engine already handles (fail closed).
   starts it on the next request (around a minute, including the migration check). The RQ
   worker sleeps with it, so queued jobs wait until the next request wakes the service.
 - **Ephemeral disk.** `/data/uploads` and `/data/reports` are lost on every restart or deploy;
-  images go to Cloudinary in a later task.
+  set `STORAGE_BACKEND=cloudinary` so images survive. PDF reports stay local for now.
+- **E-mail payloads in Redis.** Queued e-mail jobs (recipient, subject, body) sit in Redis,
+  which is reached without TLS (above). Acceptable only for synthetic data.
 - **Neon cold start.** Neon suspends idle compute; the first query after a pause takes longer.
   `pool_pre_ping` replaces stale connections.
 - **Neon pooler.** The Engine uses the pooled endpoint. If errors about prepared statements

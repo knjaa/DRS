@@ -7,7 +7,7 @@ see [CONTRIBUTING.md](CONTRIBUTING.md) for the same rules in more detail.
 
 DRS 2026/27 course project: a fishing location and catch sharing platform. The source of truth
 for requirements, data ownership and decisions is [docs/architecture.md](docs/architecture.md)
-(requirement map in §5, decisions D1–D18 in §6, pending work order in §8). Read the relevant
+(requirement map in §5, decisions D1–D19 in §6, pending work order in §8). Read the relevant
 section before changing behaviour.
 
 ## Architecture (do not change without an explicit request)
@@ -45,6 +45,10 @@ Hard boundaries:
 - Render deployment (docs/deployment-render.md, D18): `engine/deploy/render-start.sh` migrates,
   then supervises gunicorn and the RQ worker in one container. Keep it working when changing
   entry points, and keep Redis clients bounded (`extensions.redis_from_url`, 30-connection cap).
+- Images go through `app/services/storage.py` (`get_storage()`: local or Cloudinary) and e-mail
+  through `app/tasks/email.py` in the worker (SMTP or Brevo); both selected by environment
+  (D19). Never put credentials in job arguments, and never accept URLs or client-chosen names
+  as upload sources.
 - `/api/system/*` is diagnostics only (D15): disabled by default in production. Do not build
   product features on it.
 
