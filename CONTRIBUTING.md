@@ -10,18 +10,69 @@ setup and running the stack are in the [README](README.md).
 - Node.js 22 (22.13 or newer 22.x; `client/.nvmrc` and `engines` in `client/package.json`) for
   `client/`. Other major versions are not supported and make npm print an EBADENGINE warning.
 - Python 3.12 for `engine/` (CI and the Docker image use 3.12; match it locally)
-- PowerShell (Windows) or any POSIX shell; commands below work in both unless noted
+- Examples use PowerShell from the repository root unless noted. Use PowerShell 7.5+
+  (`pwsh`) for cloud smoke and its offline suite. The local stack smoke also supports
+  Windows PowerShell 5.1. Use equivalent shell syntax on Linux/macOS.
 
 ## Branches and pull requests
 
-`main` is protected: every change goes through a pull request and must pass the three required
-CI checks **Frontend**, **Backend** and **Docker Integration**.
+1. Start with a clean working tree. Preserve any local work before switching branches.
+   Update protected `main` and create a focused `feat/<topic>`, `fix/<topic>`,
+   `chore/<topic>`, `docs/<topic>` or `ci/<topic>` branch. Here is a location search example.
 
-1. Branch from an up-to-date `main`: `feat/<topic>`, `fix/<topic>`, `chore/<topic>`, `docs/<topic>`
-   or `ci/<topic>`.
-2. Keep each PR focused on one concern; fill in the pull request template.
-3. Run the local checks below before pushing. CI runs exactly the same commands.
-4. Do not rename CI jobs or their display names: they are required status checks.
+   ```powershell
+   git status -sb
+   git switch main
+   git pull --ff-only origin main
+   git switch -c feat/location-search
+   ```
+
+   Stop if the update cannot fast-forward. Resolve the divergence with the team.
+2. Find the [requirement](docs/architecture.md#5-requirement--component-map), then read the
+   [REST operation](docs/api/README.md#using-a-rest-operation) and any related
+   [Socket.IO events](docs/api/websocket.md#event-catalogue). Agree on proposed or breaking
+   changes with the frontend, backend and contract owners before depending on them.
+3. Implement one concern within the [architecture](docs/architecture.md). Add success and
+   failure tests, update affected contracts and documentation, then run the applicable
+   [local checks](#local-checks) before pushing.
+4. Stage only intended files. Inspect `git status -sb`, `git diff --cached` and
+   `git diff --cached --check`. Use [Conventional Commits](#commit-messages) and push
+   the feature branch with `git push -u origin HEAD`.
+5. Open a PR against `main` using the [repository template](.github/pull_request_template.md).
+   Explain what changed and why, link the requirement or task, and cover API/event impact,
+   migrations, security, tests and results, limitations, deployment and verification.
+   Mark inapplicable items and distinguish local evidence from production results.
+6. Request review from the affected owners, address feedback and obtain the applicable
+   approvals and all three required checks on the final revision. Merge through the PR.
+7. After merge, check the CI run for the **new main SHA** and confirm both automatic
+   deployments with the infrastructure owner. For production verification, follow the
+   [manual smoke runbook](docs/cloud-smoke.md#run-after-deployment) and record the
+   [result](docs/cloud-smoke.md#record-the-result) in the PR or linked task.
+
+### Who reviews what
+
+| Role | Responsibility |
+|---|---|
+| Feature implementer | Own the change, regression coverage, PR evidence and verification follow-up. |
+| Frontend developer | Check request encoding, session state, error handling and event recovery in the shared clients. |
+| Backend developer | Verify input, database roles, ownership, migrations, response bodies and event audiences. |
+| Contract maintainer | Keep operation IDs, event schemas, examples, negative tests and status labels consistent. |
+| PR reviewer | Check boundaries, compatibility, test evidence, security and rollout risks before approval. |
+| Infrastructure owner | Confirm provider access, deployed revisions and rollout timing. Coordinate smoke runs and incident handling. |
+
+### Required CI checks
+
+[DRS CI](.github/workflows/ci.yml) runs on PRs targeting `main`, pushes to `main` and
+manual dispatch. Keep these job IDs and display names unchanged.
+
+| Required check | Validation |
+|---|---|
+| Frontend (`frontend`) | Clean npm install, ESLint, Prettier, Vitest and Vite production build. |
+| Backend (`backend`) | Ruff lint and format, pytest against PostgreSQL, then Ruff and both contract suites from the repository root. |
+| Docker Integration (`integration`) | After both jobs pass, validate Compose, build and start the stack, run the local smoke, repeat migrations and check schema drift. |
+
+[Production smoke](.github/workflows/cloud-smoke.yml) is a separate manual check after
+deployment. It is outside the three required checks.
 
 ## Local checks
 
@@ -48,6 +99,7 @@ python -m venv .venv
 pip install -r requirements-dev.txt
 ruff check .                      # lint (add --fix for safe automatic fixes)
 ruff format --check .             # formatting, read-only (drop --check to apply)
+cd ..                             # keep the virtual environment active
 ```
 
 #### Backend tests (PostgreSQL)
@@ -55,8 +107,8 @@ ruff format --check .             # formatting, read-only (drop --check to apply
 The tests run against PostgreSQL, never SQLite (the specification forbids it). They use a
 disposable test database from `docker-compose.test.yml` (project `drs-test`, port `55432` on
 localhost, data in memory), separate from the development stack and its `drs` database.
-`APP_ENV=testing` reads the database **only** from `TEST_DATABASE_URL`; `DATABASE_URL` is
-ignored, so tests can never fall back to a development or production database.
+`APP_ENV=testing` selects the database **only** from `TEST_DATABASE_URL`.
+The safety check also reads `DATABASE_URL` to reject the same database.
 
 ```powershell
 # from the repository root: start the test database (once per session)
@@ -67,7 +119,8 @@ $env:TEST_DATABASE_URL = "postgresql+psycopg://drs_test:drs_test@127.0.0.1:55432
 # Linux/macOS: export TEST_DATABASE_URL=postgresql+psycopg://drs_test:drs_test@127.0.0.1:55432/drs_test
 pytest -q
 
-# when done (discards the in-memory data)
+# return to the repository root before stopping the disposable database
+cd ..
 docker compose -f docker-compose.test.yml down
 ```
 
@@ -88,6 +141,8 @@ never skipped). `TEST_DB_PORT` changes the host port if 55432 is taken. Redis st
 ### Database migrations (`engine/`)
 
 The schema lives in Alembic revisions under `engine/migrations/versions/` (decision D11).
+Run these commands from `engine/` with its virtual environment active and the
+[local development database](README.md#local-development-hot-reload) configured.
 
 ```powershell
 flask --app wsgi schema upgrade              # apply all migrations; safe to repeat
@@ -100,12 +155,30 @@ migrations) and commit it in the same PR as the model change. Never edit a revis
 already on `main`; add a new one. Databases created before migrations existed are adopted by
 the documented, explicit procedure in docs/architecture.md §3.9, never automatically.
 
-### Full stack
+### Contract and offline checks
+
+Run the [REST and Socket.IO checks](docs/api/README.md#run-the-checks) separately from
+Engine pytest. They validate examples, schemas and selected real handlers with controlled
+dependencies. The Compose backend test runner covers only `engine/`.
+
+For the offline cloud regressions, use a full Git checkout with `origin/main` and its parent.
+The script uses simulated responses and does not contact production.
 
 ```powershell
-Copy-Item .env.example .env   # first time only
+pwsh -NoProfile -File scripts/tests/cloud-smoke.Tests.ps1
+```
+
+### Full stack
+
+Follow the [local setup](README.md#run-everything-with-docker) to configure the development
+`.env` on first use. Run the following commands from the repository root.
+
+```powershell
+docker compose config --quiet
 docker compose up -d --build
 .\scripts\smoke.ps1           # expect: SMOKE TEST PASSED
+docker compose run --rm migrate
+docker compose run --rm migrate flask --app wsgi schema diff
 docker compose down
 ```
 
@@ -134,8 +207,12 @@ queue or Socket.IO wiring.
 - **Client**: Vitest + React Testing Library in `src/**/*.test.{js,jsx}`. Test behaviour the
   user sees (roles, labels, text), not implementation details. Mock the Engine at the
   `src/api/http.js` / `src/api/socket.js` boundary.
-- **Engine**: pytest in `engine/tests/`. Use `fakeredis` for Redis and monkeypatch outbound
-  HTTP; unit tests must not need a running database, Redis or network.
+- **Engine**: pytest in `engine/tests/`. Use `fakeredis` and monkeypatch outbound HTTP.
+  Keep unit tests independent of live services. Database integration tests use only the
+  disposable PostgreSQL instance above.
+- **Smoke coverage**: the local stack exercises a diagnostic RQ job and Socket.IO delivery.
+  The read-only production workflow checks deployed revisions, readiness and public
+  interfaces. It verifies worker registration only.
 - Never skip, delete or weaken a test just to make CI green.
 
 ## Commit messages

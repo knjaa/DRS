@@ -16,8 +16,9 @@ the Engine. Avoid sending requests from a preview to the demonstration deploymen
   Health is public. Both operations marked `x-development-only: true` are diagnostics
   (D15), disabled by default in production. Their absence means Flask can return its ordinary
   404. The ping result includes development process metadata. Never reuse it for business jobs.
-- Implemented business operations: register, login, logout and getProfile (R5–R8), used by the
-  client through [AuthContext](../../client/src/auth/AuthContext.jsx).
+- The implemented account operations are `register`, `login`, `logout` and `getProfile`
+  (R5–R8 and the read part of R13). The client uses them through
+  [AuthContext](../../client/src/auth/AuthContext.jsx).
 - `x-implementation-status: proposed` describes a future operation for review. No other
   business wire contract has recorded team approval yet. Architecture §3 already specifies
   login/logout, role submission and decision, logging a catch, forecast and report flows.
@@ -27,9 +28,29 @@ the Engine. Avoid sending requests from a preview to the demonstration deploymen
   Examples use synthetic independent snapshots. Binary examples illustrate a filename or
   signature, not an actual upload or a usable report.
 
+## Using a REST operation
+
+1. Start with the [requirement map](#requirement-coverage). Find the `operationId` in
+   [OpenAPI](openapi.yaml) and check its path, method, implementation status and
+   development flag. The Vercel [revision function](../../client/api/revision.js) is
+   a deployment probe on the frontend host, outside the Engine API.
+2. Read `security`, `x-roles` and ownership restrictions before coding the UI or route.
+   For example, R13 `getProfile` reads the current account at `GET /api/users/me`.
+   A valid Bearer token is required. The 200 schema is `UserPrivate`. Profile editing
+   is still proposed. Client guards complement the Engine's authorization checks.
+3. Follow each `$ref` to its parameter, request body or response definition. Match the
+   media type, required fields, constraints, nullable values and headers. Test each
+   documented error as well as success. On a validation error, display field messages
+   from `ApiError.data.details` where present and use `ApiError.data.code` for program logic.
+4. Apply pagination only where declared. For example, proposed `listLocations` combines
+   filters such as `water_type` and `species` with AND. Send the documented query names,
+   start at `page=1`, and use `page_size` (default 20, maximum 100). Read `items` and
+   `total`, keeping filters and sort order consistent across pages.
+
 ## Run the checks
 
-From the repository root, in a Python 3.12 virtual environment, run
+From the repository root, create a Python 3.12 virtual environment or activate an existing
+one. Install the contract requirements there. They include the Engine test dependencies.
 
 ```powershell
 python -m venv .venv
@@ -40,7 +61,10 @@ ruff check --config engine/pyproject.toml docs/api/
 ruff format --check --config engine/pyproject.toml docs/api/
 ```
 
-Or use an isolated environment with uv
+To isolate failures, run `python -m pytest -q docs/api/test_openapi.py` for REST or
+`python -m pytest -q docs/api/test_websocket_contracts.py` for Socket.IO.
+
+Or run both suites in an isolated environment with uv
 
 ```powershell
 uv run --isolated --python 3.12 --with-requirements docs/api/requirements.txt python -m pytest -q docs/api/
@@ -121,7 +145,7 @@ across replicas. Keep the separate local integration smoke test.
 
 ## Requirement coverage
 
-IDs refer to [architecture §5](../architecture.md). This table maps responsibilities.
+IDs refer to [architecture §5](../architecture.md#5-requirement--component-map). This table maps responsibilities.
 It does not mark any feature complete.
 
 | ID | Contract or owning mechanism |
@@ -161,7 +185,8 @@ It does not mark any feature complete.
 
 ## Open decisions for review
 
-The rules below and all proposed operations are drafts. In particular, agree on how
+The table mixes existing constraints with open decisions for proposed operations.
+Keep implemented behavior until a reviewed change supersedes it. Agree on how
 to clear all tags in multipart PATCH (omission preserves the old value), how a changed
 email affects active sessions, and how to handle a committed write if a subsequent
 notification or session refresh fails. Public catch reads and follower-only alerts
@@ -182,8 +207,15 @@ have different audiences. Confirm whether publishing user IDs there is appropria
 
 ## Changing a contract
 
-Discuss changes with the Client and Engine owners using the requirement and operation IDs.
-Update the schema, examples, negative tests and this mapping together. Flag breaking changes
-and coordinate rollout before removing fields. Compare the Flask route and response tests
-before moving an operation to implemented. Keep the actual feature status in architecture §5
-separate. Follow [CONTRIBUTING.md](../../CONTRIBUTING.md) for branch and PR checks.
+1. Identify the requirement, operation or event and affected consumers in the PR. For
+   removals, stricter validation, changed access, status codes or payloads, agree on
+   compatibility and rollout order with the Client, Engine and contract owners first.
+2. Update the definition, linked examples, requirement mapping and negative cases together.
+   For Socket.IO also check sender, audience and [recovery](websocket.md#delivery-and-review).
+3. Compare the real Flask route, authorization and response bodies with the contract.
+   Run both contract suites and the relevant Engine and client tests. Only promote a
+   proposal to `implemented` once the behavior is verified. Update the tests that track
+   implemented operations and record feature progress in architecture §5.
+4. If behavior differs, open a separate issue for the feature owner with the operation
+   or event ID, sanitized reproduction, expected and observed results. Keep the agreed
+   contract intact pending review. Follow the [team workflow](../../CONTRIBUTING.md).

@@ -56,12 +56,16 @@ The namespace refusal payloads surface through the client connect_error message.
 | `{"message":"unauthorized"}` | Invalid signature, malformed, expired, revoked, wrong token type, bad identity or deleted user | Stop retrying that token. Clear private state, check for a newer token and otherwise request login. |
 | `{"message":"authentication unavailable"}` | Verification, follow lookup or tracking failed, including Redis or SQL errors | Keep private views closed. Preserve credentials and retry explicitly with bounded backoff. |
 
-A rejected authenticated attempt never falls back to guest access. The anonymous branch
-does not check the stores. A transport failure can have a different message. Let the
-client manager reconnect on network loss. On repeated failure show offline state and
-offer manual reconnect. After namespace refusal explicitly reconnect once corrected.
-Do not log tokens, raw auth, SIDs or private payloads. These recovery actions are
-client requirements for review, beyond the existing reconnect wrapper.
+A rejected authenticated attempt never falls back to guest access. Anonymous
+connections do not check the stores. Transport loss uses the Socket.IO manager's
+reconnection logic. On a server disconnect or a refusal other than `unauthorized`,
+the shared client retries immediately and backs off to a maximum delay of 30 seconds.
+
+For `unauthorized`, [AuthProvider](../../client/src/auth/AuthContext.jsx) first
+rechecks the session through REST. A 401 for the current token ends that session.
+If the same session remains, the client retries with backoff. An authenticated
+`system:hello` refreshes the current profile. Keep tokens, raw auth, SIDs and
+private payloads out of logs.
 
 ## Rooms and reauthorization
 
@@ -86,10 +90,10 @@ explicitly calls connect on `io server disconnect`, with back-off if it keeps ha
 Each session presents its own current token again. Logout revokes the specific token until expiry. Other valid
 tokens for that account may reconnect. A deleted account cannot authenticate.
 
-After login or logout update local token storage and call reconnectSocket() for an
-active socket. The helper ignores inactive sockets. Explicitly connect when needed.
-Guard against a server disconnect racing local token removal. Never retry a revoked
-token indefinitely. Refresh REST state only for the newly verified identity.
+Let AuthProvider coordinate token changes and `reconnectSocket()` on login, logout
+and cross-tab updates. The helper reconnects active or interrupted sessions and
+leaves intentionally closed sockets alone. Refresh private REST state only for the
+newly verified identity.
 
 **Server enforcement.** The replica holding an authenticated socket repeats the full
 authorization right after the connection is established and disconnects the socket if the
@@ -198,8 +202,12 @@ remove the stale entry and refresh follows.
 worker may notify only when the PDF and completion state are available. Resolve the
 requesting admin from trusted job ownership and verify current privileges. Use the
 private user room for that account, including its other authorized sessions.
-This proposal follows architecture §3.6 and getReport ownership. The realtime.py
-header mentions admins instead. Confirm the private destination with the team.
+
+**Open issue for the report and realtime owners.** Architecture §3.6 and this
+proposal limit delivery to the requesting admin. The [handler comment](../../engine/app/realtime.py)
+lists the shared admins room. Resolve the audience before implementing the event.
+Keep the current proposal and enforce ownership on every REST download.
+
 Send only job_id, a 1–64 character string of ASCII letters, digits or hyphens.
 Never send the file, URL, storage path or token.
 
@@ -229,4 +237,7 @@ the fetch. REST state wins over stale or reordered messages.
 Open decisions include strict auth input, revocation failure
 handling, follow transition ordering, creator self-notifications, payload projections,
 report routing and retention, and retry limits. Review with auth, location, report
-and client owners before implementing. See [validation instructions](README.md#run-the-checks).
+and client owners before implementing. When changing an event, review the catalogue
+row and linked schema together. Test valid and invalid payloads, denied recipients
+and reconnection. Follow the [contract review procedure](README.md#changing-a-contract)
+and [validation instructions](README.md#run-the-checks).

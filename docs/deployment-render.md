@@ -22,19 +22,25 @@ start script below.
 
 ## Verification status
 
-| Verified in the cloud | Not yet verified in the cloud |
-|---|---|
-| REST health check (`/api/health`) | Actual image upload and deletion (Cloudinary) |
-| Database connectivity (Neon) and migrations | Actual e-mail delivery (Brevo) |
-| Key Value connectivity | Background job execution by the worker |
-| Worker registration (worker count in `/api/health`) | Automatic deploys after future merges (`checksPass`) |
-| CORS from the Vercel origin | |
-| Socket.IO connection from the Vercel client | |
+On **13 December 2026 (UTC)** the team verified main revision
+[`36b9af2a515e7c407f1ec83c02dacd9a19efa6c9`](https://github.com/knjaa/DRS/commit/36b9af2a515e7c407f1ec83c02dacd9a19efa6c9).
+This record applies to that deployment only. Check each new revision independently.
 
-Cloudinary, Brevo and the worker are exercised for real during the **KT1** implementation, when
-the features that upload images, send e-mail and enqueue jobs exist. Until then their
-configuration is in place but unproven end to end. The first merge to `main` after this change
-is the check for automatic deploys.
+| Evidence | Observed result |
+|---|---|
+| [DRS CI](https://github.com/knjaa/DRS/actions/runs/49048838180) | Frontend, Backend and Docker Integration passed. The last job completed at 01:04:14. |
+| [GitHub deployment 8504906146](https://api.github.com/repos/knjaa/DRS/deployments/8504906146) | Render automatically deployed `main - drs-engine` after CI. The [deployment statuses](https://api.github.com/repos/knjaa/DRS/deployments/8504906146/statuses) show `in_progress` at 01:04:18 and `success` at 01:05:05. |
+| [Manual Production smoke](https://github.com/knjaa/DRS/actions/runs/49049228561) | 156 offline checks passed. All 20 mandatory production checks passed, 0 failed, 0 blocked. Overall PASS, exit 0. |
+
+The run verified Vercel and Render revision agreement, frontend HTML, JavaScript and build
+metadata, Engine health, Neon connectivity, migrations, Key Value, RQ worker registration,
+CORS and Socket.IO. **Production RQ job execution remains NOT VERIFIED.** Cloudinary uploads
+and deletion and Brevo delivery also await end-to-end verification.
+
+Vercel and Render deploy automatically. A team member starts
+[Production smoke](cloud-smoke.md#run-after-deployment) manually after both services are ready.
+Render `deployment_status` events were available for the observed deployment. Automatic
+smoke triggering is [deferred](cloud-smoke.md#trigger-safety).
 
 ## How the container starts
 
@@ -74,10 +80,28 @@ Do not add a `keyvalue` resource to `render.yaml`.
 | Health check path | `/api/health` (200 only when database, migrations and Redis are OK) |
 | Auto-deploy | **After CI Checks Pass** (`autoDeployTrigger: checksPass`) |
 
-**Auto-deploy after checks.** Render deploys a new commit on `main` only after its GitHub
-checks (**Frontend**, **Backend**, **Docker Integration**) have passed; a commit with a failed
-check is not deployed and the previous deploy keeps running. Manual deploys from the dashboard
-are still possible.
+**Auto-deploy after checks.** Vercel builds the frontend from `main` independently.
+Render waits for the commit's supported [CI checks](https://render.com/docs/deploys).
+Check all runs on the SHA, including the three required [application jobs](../CONTRIBUTING.md#required-ci-checks).
+A failed check can prevent deployment. A manual deployment alone cannot verify this policy.
+
+### When an automatic deployment is missing
+
+The team resolved an incident where Render had connected GitHub credentials but lacked
+access to `knjaa/DRS`. The team requested repository access, the organization owner approved
+the Render GitHub App, and the team confirmed repository access and the automatic deployment
+[recorded above](#verification-status).
+
+1. Check the `drs-engine` repository connection, `knjaa/DRS`, branch `main` and **After CI
+   Checks Pass**. Compare the pushed SHA and the checks on that SHA with Render Events.
+2. Ask the infrastructure owner to inspect Render **Git Deployment Credentials** and the
+   GitHub App's repository selection separately. Confirm organization approval and access
+   to this repository. Request only the access needed. Keep credential identities, tokens
+   and administrative screenshots private.
+3. Distinguish a missing event from a skipped, queued or failed deployment. Check the
+   build and startup logs for the latter. Confirm the live SHA in Render and `/api/health`,
+   then compare it with the Vercel production SHA before following the smoke runbook.
+   Escalate unresolved discrepancies to the infrastructure owner.
 
 ## Environment variables
 
@@ -132,8 +156,8 @@ Socket.IO go directly to the Engine. The Engine accepts them because the Vercel 
 ## Image storage (Cloudinary) and e-mail (Brevo)
 
 Both integrations are selected by environment variables (D19) and are **configured** on the
-`drs-engine` service; their real behaviour (uploads, deletions, delivered e-mail) is verified
-during KT1 (see [Verification status](#verification-status)). Without the variables the service
+`drs-engine` service. Uploads, deletions and e-mail delivery still require verification
+(see [Verification status](#verification-status)). Without the variables the service
 falls back to the local defaults: images on the ephemeral local disk, e-mail over SMTP (no
 working server on Render). Set a backend together with its credentials; selecting a backend
 without valid credentials stops start-up with a message naming the missing variables (never

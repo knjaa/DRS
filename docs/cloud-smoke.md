@@ -7,28 +7,33 @@ worker in one service. The Engine uses Neon PostgreSQL and private Render Key Va
 
 ## Run after deployment
 
-1. Confirm the Vercel project remains on Hobby and has available quota. In the
-   merged PR or the main commit list, copy the full **main commit** SHA.
-   For a merge commit use the merge SHA. Check the existing Frontend, Backend
-   and Docker Integration jobs for that commit.
-2. In Render, open the Engine service's Events and deployment details. Confirm
-   a successful live deployment for that SHA. Check that it is still the tip
-   of main and no newer push or deploy is pending. Record whether Render started
-   the deployment automatically or manually. A manual success leaves auto-deploy
-   unverified. In Vercel, open
-   Deployments, filter to Production and check the Git source SHA, Ready state
-   and assignment to `drs-client-mu.vercel.app`. A preview URL is insufficient.
-3. Run the preflight below once. Require two fresh function responses with
-   distinct request nonces, a matching build manifest and matching Engine health.
-   Stop on missing evidence. Confirm no newer deployment is queued or running.
-4. After the workflow is merged, choose **Actions → Production smoke → Run workflow**.
-   Coordinate a quiet merge window and recheck the main tip immediately before
-   submitting. If the tip changed, wait for that deployment and start again.
-   Select main and enter the confirmed full SHA as `expected_sha`. Read the step summary
-   and JSON log. Require all 20 mandatory checks to pass, overall PASS and exit 0.
-   The separate worker execution row stays NOT VERIFIED for KT1.
-   Both FAIL and BLOCKED produce an unsuccessful Actions run.
-   The workflow never rolls back, redeploys, restarts, migrates or changes data.
+Vercel and Render deploy application changes automatically. A team member runs
+[Production smoke](../.github/workflows/cloud-smoke.yml) manually via
+`workflow_dispatch`. See the [verified deployment](deployment-render.md#verification-status)
+for a historical example. Read [trigger safety](#trigger-safety) before dispatch.
+
+1. Copy the full SHA at the tip of `main` after merge. Use the actual merged or
+   squashed commit. Confirm the **push** run of DRS CI for this SHA passed
+   **Frontend**, **Backend** and **Docker Integration**.
+2. In Render, check **drs-engine → Events** and confirm that SHA is live. Record
+   whether deployment was automatic or manual. If missing, use the
+   [deployment troubleshooting steps](deployment-render.md#when-an-automatic-deployment-is-missing).
+3. Confirm the Vercel project remains on Hobby with quota available. Under
+   **Deployments → Production**, verify the same Git SHA, Ready state and alias
+   `drs-client-mu.vercel.app`. A preview deployment is insufficient.
+4. In a quiet merge window, run the [preflight](#post-merge-preflight) once.
+   Require both fresh function responses, the build manifest and Engine health
+   to match. Stop if evidence is missing or a newer rollout is pending.
+5. Open [GitHub Actions → Production smoke](https://github.com/knjaa/DRS/actions/workflows/cloud-smoke.yml).
+   Select **Run workflow**, choose **main** and enter the full 40-character SHA
+   in `expected_sha`. Recheck the main tip and both deployment queues immediately
+   before submitting. If the tip changed, wait for both deployments and start over.
+6. Submit **Run workflow**. Compare the run SHA and JSON `expectedSha` with the
+   verified SHA. Inspect the Actions summary and the JSON in **Verify deployed main
+   revision**. Require all 20 mandatory rows to pass, overall PASS and exit 0.
+   [Record the result](#record-the-result) even if the run was unsuccessful.
+
+The workflow never rolls back, redeploys, restarts, migrates or changes application data.
 
 ### Post-merge preflight
 
@@ -81,13 +86,15 @@ try {
 
 ### Workstation smoke
 
-Refresh origin/main before using local ancestry evidence. Use the following
-example only when origin/main is the revision you confirmed in the dashboards.
+As a fallback, use PowerShell 7.5+ and Git from the repository root. This creates
+no GitHub check. Confirm the deployments and copy the verified SHA as above. Use
+`-Json` for a report or omit it for a table. Run only once.
 
 ```powershell
 git fetch origin
+if ($LASTEXITCODE) { throw 'Fetch failed' }
 $sha = git rev-parse origin/main
-pwsh -NoProfile -File scripts/cloud-smoke.ps1 -ExpectedSha $sha
+if ($sha -ne (Read-Host 'Full SHA confirmed on both deployments')) { throw 'Main changed' }
 pwsh -NoProfile -File scripts/cloud-smoke.ps1 -ExpectedSha $sha -Json
 ```
 
@@ -124,6 +131,24 @@ periodic keep-alive. A deadline can prevent later checks from running. Zero
 attempts and an explicit status then appear in the report.
 
 ## Evidence and acceptance
+
+The [script](../scripts/cloud-smoke.ps1) requires these 20 checks for PASS.
+
+| Check IDs | Required evidence |
+|---|---|
+| `revision.vercel.start`, `revision.render.start` | Both fresh revisions match the expected SHA in the same polling round. |
+| `health.http`, `health.json`, `health.status` | HTTP 200, JSON object with a checks object, status exactly `ok`. |
+| `database`, `migrations`, `redis` | Database query, migration head and Redis ping each report `ok`. |
+| `workers` | At least one registered worker, reported as a positive integer. |
+| `revision.render.health` | Readiness response still confirms the matched Engine revision. This row can be absent if the initial match or health JSON was unavailable. |
+| `frontend` | DRS HTML and module assets are usable. In revision mode the static build manifest also matches. |
+| `cors.allowed.GET`, `cors.allowed.OPTIONS` | Exact frontend origin allowed, including GET preflight with Authorization and Content-Type. |
+| `cors.denied.GET`, `cors.denied.OPTIONS` | No allow-origin header for the unrelated origin on either request. |
+| `socket.hello`, `socket.jwt`, `socket.origin` | Anonymous handshake and greeting, invalid token refusal, and transport refusal for a disallowed origin. |
+| `revision.vercel.end`, `revision.render.end` | Both services still return fresh matching revisions after the operational checks. |
+
+The separate `worker.execution` row is **NOT VERIFIED** and never contributes
+to PASS, FAIL or BLOCKED.
 
 The production targets are fixed. HTTP redirects and cookies are disabled. TLS
 verification stays enabled. Module links are limited to root-relative Vite asset
@@ -207,10 +232,9 @@ metadata never changes the Engine's readiness decision.
 
 **RQ.** The smoke check additionally requires a JSON integer worker count of at
 least one even on HTTP 200. Registration can outlive useful processing. Job
-execution remains **NOT VERIFIED** for KT1. Neither process supervision nor a
+execution remains **NOT VERIFIED**. Neither process supervision nor a
 Socket.IO heartbeat demonstrates job execution or worker-to-client Redis pub/sub.
-Use an approved KT1 task or seek approval for a private, short-lived, bounded
-no-op job receipt tied to a deployment. Keep D15 diagnostics off in production.
+Keep D15 diagnostics off in production.
 
 **Revision agreement.** Each polling round uses fresh query nonces and
 no-cache/no-store request headers. A matching SHA cannot override missing or
@@ -254,7 +278,7 @@ events or production diagnostics are invoked.
 
 | Exit | Result | Interpretation |
 | ---: | --- | --- |
-| 0 | PASS | All mandatory KT1 checks including revision agreement passed |
+| 0 | PASS | All 20 mandatory checks including revision agreement passed |
 | 1 | FAIL | A mandatory check failed, including a verified supersession, changed revision or operational timeout. Takes precedence |
 | 2 | BLOCKED | No mandatory failure but required revision evidence is missing or inconclusive |
 
@@ -273,23 +297,29 @@ worker.execution       NOT VERIFIED  0     0  KT1 deferred, no job or pub/sub pr
 BLOCKED in 6432 ms (exit 2)
 ```
 
-- Missing SHA: check provider Git integration, framework preset, system variable
-  exposure and whether the deployed revision includes the metadata producers.
-- For `cached response, revision CDN HIT`, nonce mismatch or an invalid timestamp,
-  verify function routing, the production alias and clock synchronization.
-  Record only the fixed reason, validated Age or recognized cache status.
-  Never share raw headers, nonces, response bodies or environment values.
-  Escalate repeated failures to the owner. Keep the freshness checks intact.
-- Degraded dependency or zero workers: review Render startup, migration and
-  supervisor logs with the owner. Verify Neon and Key Value availability there.
-  Never connect to private production stores from this test.
-- HTML or asset failure: check the production alias and Vite output. For CORS
-  or socket failures compare the allowed production origin and transport logs.
-- Share the workflow URL, expected SHA, timestamp, failing row, attempts and
-  sanitized detail in the team channel. Notify the frontend or Engine owner and
-  escalate persistent outages, origin or auth failures to the infrastructure
-  owner. Do not paste secrets or raw payloads. Wait for an approved remediation
-  and confirmed deployment before rerunning.
+| Symptom | Next step |
+|---|---|
+| Missing or mismatched SHA, unavailable deployment | Compare Git source, live alias and rollout history on both platforms. Check build and runtime system variables. An older or unknown SHA alone cannot prove supersession. |
+| Superseded revision | Check main ancestry and concurrent merges. Record the old result and verify the newer SHA separately after both rollouts. |
+| Stale response, nonce mismatch or invalid timestamp | Check function routing, CDN policy, Age and clock synchronization. A static HIT can only confirm build consistency. Check the Vite build SHA if the manifest differs. |
+| Cold start or exhausted budget | Inspect attempts, elapsed time and the first missing prerequisite. Render Free and Neon can wake slowly. Wait for readiness and investigate repeated timeouts with the owner. Avoid periodic retries. |
+| Database or migrations | Check Neon availability and Engine connection errors. Review startup migration logs and the expected Alembic head. Never apply migrations from smoke. |
+| Redis or workers | Check private Key Value availability and connection limits, then worker startup and supervisor logs. Keep the store private. |
+| Frontend or CORS | Check the production alias, Vite entry assets, exact frontend origin and Engine allowlist. Inspect preflight methods and headers. |
+| Socket.IO | Check upgrade, Engine.IO open, namespace acknowledgement and greeting separately. Review origin and invalid-token refusals with the Engine owner. |
+
+### Record the result
+
+In the PR or linked task, record UTC time, full main SHA, CI and smoke run links
+(or workstation run), Render deployment ID and trigger, Vercel production revision,
+PASS/FAIL/BLOCKED counts, overall result and exit code. Include
+`worker.execution: NOT VERIFIED`. If the report is missing, record the failed
+step or cancellation and leave verification open.
+
+For an unsuccessful run include the failing check, attempts and sanitized reason.
+Notify the affected feature owner and escalate deployment, origin or authentication
+issues to the infrastructure owner. Never share raw headers, payloads, nonces, tokens,
+connection strings or private logs. Confirm remediation and deployment before rerunning.
 
 ## Trigger safety
 
@@ -297,11 +327,7 @@ BLOCKED in 6432 ms (exit 2)
 A check on the target SHA that waits for deployment can therefore delay the
 deployment it needs. A separate workflow or
 [workflow_run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
-does not guarantee exclusion. The main merge ec8ccb4 showed three successful
-CI check runs and a Vercel status, with zero GitHub deployment records for that
-SHA. There is no established Render deployment_status signal. A frontend event
-alone cannot establish Render readiness. [Render webhooks](https://render.com/docs/webhooks)
-require a paid plan.
+does not guarantee exclusion. A frontend event alone cannot establish Render readiness.
 
 The approved workflow uses only workflow_dispatch, contents read, no persisted
 credentials, one concurrency group and an eight-minute job limit. The Ubuntu 24.04
@@ -318,15 +344,13 @@ current main tip has gone live on both platforms, with no queued or active main
 rollout. If another merge is imminent, use the workstation command instead.
 If a merge races dispatch, compare the run SHA, input and both dashboards before
 interpreting the result. Escalate a blocked Render deployment to the owner.
+The workstation fallback also requires both deployments to be live.
 
-Automatic integration remains pending. Prefer a trusted successful Render
-completion event carrying the production service identity and immutable SHA
-if one becomes available without additional infrastructure. Verify the event
-source, environment and ancestry before running the same bounded checks.
-An alternative would require proving that a dedicated automation ref's check
-SHA cannot coincide with or gate the deploying main SHA, including concurrent
-merges. Require infrastructure review and observed provider evidence before
-enabling either approach.
+**Automatic smoke triggering is deferred.** The team reviewed an event-driven
+design after observing Render [deployment statuses](deployment-render.md#verification-status).
+No event starts smoke automatically. Revisit only with renewed infrastructure-owner
+approval and evidence that pending, failed or blocked GitHub checks cannot interfere
+with Render `checksPass`, including during concurrent merges.
 
 ## Offline and local checks
 
