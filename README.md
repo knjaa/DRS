@@ -17,27 +17,27 @@ Architecture, data flows, decisions and the requirement → component map:
 
 ## Status
 
-This branch is the **architecture bootstrap**. What runs today:
+The application runs locally with Docker Compose and has a cloud demonstration deployment.
 
-- all six containers start with one command;
-- `GET /api/health` checks PostgreSQL, the migration state, Redis and the number of running
-  workers;
-- the schema is created by Alembic migrations, applied by a one-time `migrate` step before the
-  Engine and worker start;
-- Socket.IO connections are authenticated against the JWT blocklist and the current database
-  role (anonymous connections stay allowed for public events);
-- authentication API: `POST /api/auth/register`, `/login` (lockout after three failures) and
-  `/logout`, `GET /api/users/me` (contract: [docs/api](docs/api/README.md));
-- client: registration, login with lockout countdown, session restore, logout, and route guards by
-  role ([how to add a page](docs/architecture.md#311-client-session-and-page-access));
-- `POST /api/system/ping` shows the Client → Engine → Redis queue → Worker → Socket.IO → Client
-  round trip (template for e-mail, PDF and scoring jobs);
-- unit-tested circuit breaker, weather client with stale-cache fallback and initial
-  favourability scoring.
+- **Accounts.** Registration, login with a lockout countdown, session restoration, logout,
+  role-based page guards and reading the signed-in user's profile are implemented.
+  The Engine exposes `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`
+  and `GET /api/users/me`. Protected requests use current database roles and the JWT blocklist.
+  See [client sessions and page access](docs/architecture.md#311-client-session-and-page-access).
+- **Infrastructure.** Alembic runs before the Engine and worker. `GET /api/health` reports database,
+  migration, Redis and worker registration state. Socket.IO supports guest and authenticated
+  connections. The local `POST /api/system/ping` diagnostic exercises the REST → RQ →
+  Socket.IO round trip. Keep diagnostics disabled in production.
+- **Still in development.** Profile editing, role requests, user administration, locations,
+  ratings, follows, catches, comments, forecasts and PDF reports have proposed contracts.
+  The weather client, circuit breaker, stale-cache fallback and initial scoring logic have
+  unit tests. See [feature status by requirement](docs/architecture.md#5-requirement--component-map)
+  before relying on an endpoint or event.
 
-The remaining feature endpoints and UI (users, locations, catches, comments,
-forecast page, admin, PDF reports) are **pending** — see the status column in
-[docs/architecture.md §5](docs/architecture.md#5-requirement--component-map) and the order in §8.
+Start with the [team workflow](CONTRIBUTING.md#branches-and-pull-requests).
+Use the [REST contract](docs/api/openapi.yaml) and [Socket.IO event catalogue](docs/api/websocket.md#event-catalogue)
+to identify implemented and proposed operations. Run the [contract checks](docs/api/README.md#run-the-checks)
+alongside the application tests.
 
 ## Prerequisites
 
@@ -118,11 +118,14 @@ python wsgi.py
 `engine/.env` must contain `APP_ENV=development` (an `.env` copied from an older
 `.env.example` lacks it, and the Engine then refuses to start with production checks).
 
-Worker, in a second terminal (RQ needs `fork`, so on Windows run the worker in Docker instead:
-`docker compose up -d worker`; on Linux/macOS/WSL):
+Run the worker in a second terminal. On Windows run `docker compose up -d worker` from
+the repository root because RQ needs `fork`. On Linux/macOS/WSL use the Engine's
+virtual environment for that platform.
 
-```powershell
-cd engine; .\.venv\Scripts\Activate.ps1; python worker.py
+```sh
+cd engine
+. .venv/bin/activate
+python worker.py
 ```
 
 Client, in a third terminal (Vite proxies `/api` and `/socket.io` to `http://localhost:5000`).
@@ -133,7 +136,7 @@ the real-time Socket.IO connection is rejected with HTTP 400.
 
 ```powershell
 cd client
-npm install
+npm ci
 npm run dev
 ```
 
@@ -166,19 +169,22 @@ A demonstration deployment with synthetic data only:
 | Redis-compatible store | Render Key Value Free (Valkey 8.1, private network only) |
 | Images / e-mail | Cloudinary / Brevo |
 
-Render deploys `main` automatically after the CI checks pass. Local development and CI keep
-using Redis 7. Settings, the private Key Value connection, free-tier limits, the rollback
-procedure (including the temporary Redis Cloud fallback) and what is still unverified in the
-cloud (image upload, e-mail delivery, background jobs; checked during KT1) are in
-[docs/deployment-render.md](docs/deployment-render.md).
+Vercel builds the client from `main`. Render deploys the Engine and worker automatically
+after CI checks pass. **Production smoke is manual.** Follow the
+[smoke runbook](docs/cloud-smoke.md#run-after-deployment) only after both services serve the
+expected revision and no newer rollout is pending. Automatic smoke triggering is deferred.
 
-After Render confirms deployment, follow the [production smoke procedure](docs/cloud-smoke.md)
-to check both deployed revisions, readiness, CORS and Socket.IO.
+The [13 December 2026 verification](docs/deployment-render.md#verification-status) confirmed
+revision agreement, frontend assets, database connectivity, migrations, Key Value, worker
+registration, CORS and Socket.IO for that deployment. Production RQ job execution, Cloudinary
+uploads and deletion, and Brevo delivery remain unverified. See the
+[deployment guide](docs/deployment-render.md) for settings, limitations and rollback.
 
 ## Directory map
 
 ```
 client/              React + Vite SPA
+  api/revision.js    Vercel deployment metadata for smoke checks
   src/api/           REST (http.js) and Socket.IO (socket.js) clients
   src/auth/          session, route guards, validation
   src/pages/         one component per route
@@ -190,7 +196,9 @@ engine/              Flask Engine and worker (one image, two entry points)
   tests/             pytest unit tests
   wsgi.py            Engine entry point      worker.py     Worker entry point
 docs/architecture.md architecture and requirement map
-scripts/smoke.ps1    end-to-end smoke test for a running stack
+docs/api/            REST and Socket.IO contracts, examples and tests
+scripts/smoke.ps1    local end-to-end test including a diagnostic worker job
+scripts/cloud-smoke.ps1  read-only deployment checks
 docker-compose.yml   all components
 .env.example         configuration template (copy to .env, never commit .env)
 ```

@@ -9,7 +9,9 @@ specification leaves open.
 
 The specification prescribes four components plus an external weather API. The client talks
 **only** to the Engine; the Engine is the **only** component that touches the database, Redis and
-the weather API. Every component runs in its own Docker container.
+the weather API. Local Compose runs the Engine and RQ worker separately. The
+[Render deployment](deployment-render.md) supervises both in one container (D18).
+The smoke script reads Vercel revision metadata separately from application traffic.
 
 ```mermaid
 flowchart LR
@@ -89,6 +91,13 @@ Because every piece of cross-request state lives in PostgreSQL or Redis, Engine 
 item "Pokretanje na više računara").
 
 ## 3. Main data flows
+
+These flows cover both current and planned features. Check [§5](#5-requirement--component-map)
+for implementation progress, [OpenAPI](api/openapi.yaml) for REST status and
+[Socket.IO](api/websocket.md#event-catalogue) for implemented and proposed events.
+The [Backend CI job](../CONTRIBUTING.md#required-ci-checks) runs both
+[contract suites](api/README.md#run-the-checks). Passing schema tests alone cannot
+establish that a proposed route or event exists.
 
 ### 3.1 Login with lockout (Auth)
 1. Client `POST /api/auth/login {email, password}`.
@@ -339,7 +348,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | # | Spec requirement | Owning component | Communication | Data store | Status |
 |---|---|---|---|---|---|
 | R1 | Client is React/Angular SPA (React → Vite) | Client | REST + WebSocket to Engine | — | application shell, routing, login and registration done; feature pages pending |
-| R2 | Engine is Flask, handles all REST, emits real-time events | Engine | REST, Socket.IO | — | scaffolded |
+| R2 | Engine is Flask, handles all REST, emits real-time events | Engine | REST, Socket.IO | — | health, diagnostics, authentication, own profile read and system events implemented. Other business operations pending |
 | R3 | Relational DB (PostgreSQL/MySQL, not SQLite) via ORM | Database / Engine | SQLAlchemy + Alembic | PostgreSQL | models + initial migration done |
 | R4 | Redis as cache | Engine → Redis | redis-py | Redis | scaffolded (key registry) |
 | R5 | Login with email + password, JWT | Engine `api/auth` | REST | PostgreSQL, Redis | done (tested): backend and client session (§3.11) |
@@ -363,13 +372,13 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R23 | Author profile page with stats | Engine `api/users` | REST | PostgreSQL (+ cache) | pending |
 | R24 | Admin totals + PDF report (top 5 authors, top species, total catches) | Engine + Worker `tasks/reports` | REST + RQ + Socket.IO | PostgreSQL, `reports` volume | pending |
 | R25 | Redis caches weather, popular locations, top authors with TTL + invalidation | Engine `services/cache` | — | Redis | key/TTL registry done |
-| R26 | Separate processes for scoring, PDF, e-mail | Worker | RQ over Redis | Redis | worker running; ping job verified |
+| R26 | Separate processes for scoring, PDF, e-mail | Worker | RQ over Redis | Redis | local diagnostic job tested. Production worker registration verified, job execution NOT VERIFIED |
 | R27 | Dockerise all components | `docker-compose.yml`, Dockerfiles | — | — | done |
 | R28 | Run across multiple machines | Stateless Engine + Redis message queue; configurable hosts via env | — | — | design ready; documented in README |
 | R29 | Client + server validation; hashed passwords | Client + Engine | — | — | scrypt hashing and validation on both sides done for registration and login; other forms and endpoints pending |
 | R30 | Config in env vars; CORS limited to client URL | Engine `config.py` | — | `.env` | done; per-environment validation (`APP_ENV`, D16) |
 | R31 | Use a virtual environment | Engine | — | — | documented in README |
-| R32 | Optional cloud deployment (Render/Neon/Redis/Cloudinary) | Client on Vercel; Engine + worker container, `render.yaml` | — | — | deployed: client on Vercel, Engine/worker on Render Free with Neon and Render Key Value, auto-deploy after CI checks ([deployment-render.md](deployment-render.md), D18); health, database, migrations, Key Value, worker registration, CORS and Socket.IO verified in the cloud; Cloudinary uploads, Brevo delivery and job execution configured (D19), verified during KT1 |
+| R32 | Optional cloud deployment (Render/Neon/Redis/Cloudinary) | Client on Vercel, Engine and worker on Render Free, Neon and Key Value | — | — | [Automatic deployment](deployment-render.md#verification-status) and [manual revision-aware smoke](cloud-smoke.md) verified for one main revision. Automatic smoke deferred. Cloudinary, Brevo and production job execution unverified |
 
 ## 6. Decisions (where the spec leaves a choice open)
 
@@ -395,7 +404,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | D18 | Demonstration deployment runs Engine and worker as two supervised processes in one Render Free container (`engine/deploy/render-start.sh`), migrating first; bounded Redis pools (`REDIS_MAX_CONNECTIONS`); Redis in the cloud is a Render Key Value Free instance (Valkey 8.1) reached only over Render's private network, managed outside the Blueprint, with Redis Cloud kept temporarily as a fallback | Render Free has no background workers or pre-deploy step and allows 512 MB; Key Value Free allows 50 connections (the pools were sized for Redis Cloud's 30) and keeps Redis traffic off the public internet. Compose and CI keep Redis 7 and separate services ([deployment-render.md](deployment-render.md)) |
 | D19 | Pluggable providers selected by environment: `STORAGE_BACKEND` = local/cloudinary (`services/storage.py`), `EMAIL_BACKEND` = smtp/brevo (`tasks/email.py`); both call the providers' HTTPS REST APIs with `requests`; the worker runs RQ's scheduler so `Retry(interval=...)` works | Local defaults keep Compose and the existing deployment unchanged; no new SDK dependencies; Brevo's HTTPS API works where SMTP is unavailable; permanent e-mail errors cancel retries ([deployment-render.md](deployment-render.md)) |
 | D20 | Backend tests run on a disposable PostgreSQL database (`docker-compose.test.yml` locally, a service container in the Backend CI job) selected only by `TEST_DATABASE_URL`; SQLite is rejected in every environment | The specification forbids SQLite; enums, CHECK constraints, cascades and the migration lock are now tested where they run. Destructive fixtures verify a local `*_test` database first (`engine/tests/database.py`) |
-| D21 | Client routing with React Router (`react-router` 7) and hash URLs (`/#/login`); *proposed, for team approval* | Links and reloads work on every host without server configuration. Path URLs (`/login`) would need an SPA rewrite on Vercel, i.e. a deployment change; with it, replace `HashRouter` by `BrowserRouter` in `client/src/App.jsx` |
+| D21 | Client routing with React Router (`react-router` 7) and hash URLs (`/#/login`), implemented in the client, decision still proposed for team approval | Links and reloads work on every host without server configuration. Path URLs (`/login`) would need an SPA rewrite on Vercel, i.e. a deployment change; with it, replace `HashRouter` by `BrowserRouter` in `client/src/App.jsx` |
 
 ## 7. Repository layout
 
@@ -422,14 +431,18 @@ engine/            Flask Engine + RQ worker (same image)
   deploy/          render-start.sh: Render start command (migrate, supervise gunicorn + worker)
   wsgi.py          Engine entry point (gunicorn / dev server / flask CLI)
   worker.py        Worker entry point
-docs/              architecture (this file)
-scripts/           smoke / integration test (REST, worker, Socket.IO through nginx)
+docs/              architecture, deployment and production smoke runbooks
+  api/             REST and Socket.IO contracts, schemas and validation tests
+scripts/           local stack integration and read-only deployment checks
 docker-compose.yml all components
 docker-compose.test.yml  disposable PostgreSQL (and test runner) for the backend tests
 render.yaml        Render Blueprint (demonstration deployment)
 ```
 
 ## 8. Pending work (after bootstrap)
+
+Profile editing and avatar updates (R13) remain open alongside the feature work below.
+See [verification limits](deployment-render.md#verification-status) for cloud follow-up.
 
 Everything marked *pending* in §5, in a suggested order: locations/ratings/favourites/
 comments (R14–R16, R22) → catches + follow notifications (R17, R21) → role requests + admin
