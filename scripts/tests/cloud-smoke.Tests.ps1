@@ -161,7 +161,16 @@ foreach ($httpCode in 0,301,400,403,503) {
 $main = git -C "$PSScriptRoot/../.." rev-parse origin/main
 $older = git -C "$PSScriptRoot/../.." rev-parse 'origin/main^'
 $unknown = 'f' * 40
-function New-Version($sha) { New-Response (@{commit_sha=$sha} | ConvertTo-Json) }
+function New-Manifest($sha) { New-Response (@{commit_sha=$sha} | ConvertTo-Json) }
+function New-Version($sha, $nonce=('A' * 32), $stamp=[DateTimeOffset]::UtcNow) {
+    $r = New-Response (@{
+        commit_sha=$sha; nonce=$nonce; timestamp=$stamp.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'")
+    } | ConvertTo-Json -Compress)
+    $r.Started = $stamp
+    $r.DurationMs = 0
+    $r.RequestNonce = $nonce
+    return $r
+}
 Test-Case 'main history' { Test-MainCommit $main }
 foreach ($bad in 'xyz',"$main&exit","$main`n",$unknown,'') {
     Test-Case "reject workflow input $bad" { !(Test-MainCommit $bad) }
@@ -175,15 +184,15 @@ Test-Case 'unknown history' { (Get-RevisionState (New-Version $unknown)) -eq 'di
 Test-Case 'missing metadata' { (Get-RevisionState (New-Version $null)) -eq 'metadata unavailable' }
 Test-Case 'SPA fallback' { (Get-RevisionState (New-Response $html text/html)) -eq 'metadata unavailable' }
 Test-Case 'revision redirect' { (Get-RevisionState (New-Response '{}' application/json 302)) -eq 'metadata unavailable' }
-Test-Case 'fresh Vercel HIT' {
+Test-Case 'Vercel HIT at age zero still cannot prove execution' {
     $r = New-Version $main
     $r.Headers = @{'X-Vercel-Cache'='HIT'; Age='0'}
-    (Get-RevisionState $r) -eq 'matched'
+    (Get-RevisionState $r) -eq 'cached response'
 }
-Test-Case 'positive age inside shared lifetime' {
+Test-Case 'positive age inside shared lifetime cannot prove execution' {
     $r = New-Version $main
     $r.Headers = @{'Cache-Control'='max-age=0, s-maxage=60'; Age='3'}
-    (Get-RevisionState $r) -eq 'matched'
+    (Get-RevisionState $r) -eq 'cached response'
 }
 Test-Case 'explicit stale' {
     $r = New-Version $main
@@ -205,6 +214,131 @@ Test-Case 'stale CDN' {
     $r.Headers.Age = '2'
     (Get-RevisionState $r) -eq 'cached response'
 }
+Test-Case 'HIT without age cannot establish freshness' {
+    $r = New-Version $main
+    $r.Headers = @{'X-Vercel-Cache'='HIT'; 'Cache-Control'='max-age=60'}
+    (Get-RevisionState $r) -eq 'cached response'
+}
+Test-Case 'no-store revision from a fresh edge miss' {
+    $r = New-Version $main
+    $r.Headers['X-Vercel-Cache'] = 'MISS'
+    (Get-RevisionState $r) -eq 'matched'
+}
+Test-Case 'no-store does not override a cache hit even at age zero' {
+    $r = New-Version $main
+    $r.Headers['X-Vercel-Cache'] = 'HIT'
+    $r.Headers.Age = '0'
+    (Get-RevisionState $r) -eq 'cached response'
+}
+Test-Case 'no-store cannot establish freshness with positive age' {
+    $r = New-Version $main
+    $r.Headers.Age = '1016'
+    $why = $null
+    (Get-RevisionState $r -CacheDetail ([ref]$why)) -eq 'cached response' -and
+        $why -eq 'revision Age=1016'
+}
+Test-Case 'HIT with remaining shared lifetime cannot prove execution' {
+    $r = New-Version $main
+    $r.Headers = @{'X-Vercel-Cache'='HIT'; Age='7'; 'Cache-Control'='max-age=0, s-maxage=8'}
+    (Get-RevisionState $r) -eq 'cached response'
+}
+Test-Case 'shared lifetime boundary overrides longer browser lifetime' {
+    $r = New-Version $main
+    $r.Headers = @{Age='8'; 'Cache-Control'='max-age=60, s-maxage=8'}
+    (Get-RevisionState $r) -eq 'cached response'
+}
+Test-Case 'stale warning excludes arbitrary warning text' {
+    $r = New-Version $main
+    $r.Headers.Warning = '110 private-sentinel "stale"'
+    $why = $null
+    (Get-RevisionState $r -CacheDetail ([ref]$why)) -eq 'cached response' -and $why -eq 'Warning 110'
+}
+Test-Case 'invalid age never echoed' {
+    $r = New-Version $main
+    $r.Headers.Age = 'private-sentinel'
+    $why = $null
+    (Get-RevisionState $r -CacheDetail ([ref]$why)) -eq 'cached response' -and $why -eq 'invalid Age'
+}
+
+Test-Case 'matching nonce and request-time UTC timestamp' {
+    (Get-RevisionState (New-Version $main)) -eq 'matched'
+}
+foreach ($header in 'Cache-Control','CDN-Cache-Control','Vercel-CDN-Cache-Control') {
+    Test-Case "conflicting $header policy" {
+        $r = New-Version $main
+        $r.Headers[$header] = 'public, max-age=60'
+        (Get-RevisionState $r) -eq 'cached response'
+    }
+}
+Test-Case 'missing no-store' {
+    $r = New-Version $main
+    $r.Headers.Clear()
+    (Get-RevisionState $r) -eq 'cached response'
+}
+Test-Case 'updating response despite matching nonce' {
+    $r = New-Version $main
+    $r.Headers['X-Vercel-Cache'] = 'UPDATING'
+    (Get-RevisionState $r) -eq 'cached response'
+}
+Test-Case 'ordinal nonce comparison' {
+    $r = New-Version $main
+    $r.RequestNonce = $r.RequestNonce.ToLowerInvariant()
+    (Get-RevisionState $r) -eq 'nonce mismatch'
+}
+foreach ($field in 'timestamp','nonce','commit_sha') {
+    Test-Case "missing $field" {
+        $r = New-Version $main
+        $data = Read-ObjectJson $r.Body
+        $data.Remove($field)
+        $r.Body = $data | ConvertTo-Json
+        (Get-RevisionState $r) -ne 'matched'
+    }
+    Test-Case "wrong case $field" {
+        $r = New-Version $main
+        $r.Body = $r.Body.Replace($field,$field.ToUpperInvariant())
+        (Get-RevisionState $r) -ne 'matched'
+    }
+}
+foreach ($stamp in '2026-12-13','not-a-time','2026-12-13T00:00:00Z','2026-12-13T00:00:00.000+00:00',
+    '2026-12-13T00:00:00.000z','2026-13-13T00:00:00.000Z',12,$null) {
+    Test-Case "malformed timestamp ($stamp)" {
+        $r = New-Version $main
+        $r.Started = [DateTimeOffset]::Parse('2026-12-13T00:00:00Z')
+        $data = Read-ObjectJson $r.Body
+        $data.timestamp = $stamp
+        $r.Body = $data | ConvertTo-Json
+        (Get-RevisionState $r) -eq 'invalid or stale timestamp'
+    }
+}
+foreach ($offset in -6000,-4999,5999,6001) {
+    Test-Case "request duration and skew ($offset ms)" {
+        $r = New-Version $main
+        $r.Started = $r.Started.AddMilliseconds(-$offset)
+        $r.DurationMs = 1000
+        ((Get-RevisionState $r) -eq 'matched') -eq ($offset -ge -5000 -and $offset -le 6000)
+    }
+}
+Test-Case 'request duration cannot exceed HTTP timeout' {
+    $r = New-Version $main
+    $r.DurationMs = 1000 * $HttpSeconds + 1
+    (Get-RevisionState $r) -eq 'invalid or stale timestamp'
+}
+Test-Case 'untrusted fresh-looking supersession' {
+    $ExpectedSha = $older
+    $r = New-Version $main
+    $r.RequestNonce = 'f' * 32
+    (Get-RevisionState $r) -eq 'nonce mismatch'
+}
+Test-Case 'cached static artifact only confirms build consistency' {
+    $r = New-Manifest $main
+    $r.Headers['X-Vercel-Cache'] = 'HIT'
+    $r.Headers.Age = '118'
+    (Test-BuildManifest $r) -and (Get-RevisionState $r) -eq 'cached response'
+}
+foreach ($body in ('{"commit_sha":"' + $main + '","extra":true}'),
+    ('{"commit_sha":"' + $main + '","commit_sha":"' + $main + '"}'), '{}', '[]', $html) {
+    Test-Case "invalid static build manifest $body" { !(Test-BuildManifest (New-Response $body)) }
+}
 
 function Get-Elapsed { $sim.time }
 function Start-Sleep($Milliseconds) { $sim.time += $Milliseconds }
@@ -219,18 +353,42 @@ Test-Case 'late result cannot pass' {
     Invoke-Check late 'fixture' { $sim.time = $limit; $true }
     $rows[0].status -eq 'FAIL'
 }
-function Invoke-Fixture($versions, $cold=0, $workers=1, $during=$main) {
+function Invoke-Fixture($versions, $cold=0, $workers=1, $during=$main, $build=$ExpectedSha) {
     $sim = @{
         time=0; cold=$cold; versions=[Collections.Generic.Queue[string]]::new([string[]]$versions)
         urls=[Collections.Generic.HashSet[string]]::new()
     }
     function Get-Response($url, $origin, [switch]$Options) {
-        if ($url.Contains('?smoke=')) {
+        $dynamic = $url.StartsWith("$front/api/revision?nonce=")
+        if ($dynamic -or $url.StartsWith("$engine/api/health?smoke=")) {
             if (!$sim.urls.Add($url)) { throw 'reused cache key' }
             $revision = $sim.versions.Dequeue()
             if ($revision -eq 'unavailable') { return New-Response 'busy' text/html 503 }
-            return New-Version $revision
+            if (!$dynamic) { return New-Manifest $revision }
+            $nonce = $url.Split('=')[-1]
+            if ($nonce -cnotmatch '\A[0-9a-fA-F]{32}\z') { throw 'invalid request nonce' }
+            $previous = $sim.previous
+            $sim.previous = $nonce
+            if ($revision -eq 'replay') { return New-Version $ExpectedSha $previous }
+            if ($revision -in 'duplicate','extra','expired') {
+                $r = New-Version $ExpectedSha $nonce
+                if ($revision -eq 'duplicate') { $r.Body = '{"non\u0063e":"bad",' + $r.Body.Substring(1) }
+                if ($revision -eq 'extra') { $r.Body = '{"extra":1,' + $r.Body.Substring(1) }
+                if ($revision -eq 'expired') { $sim.time = $limit }
+                return $r
+            }
+            if ($revision -in 'cached','stale','no-lifetime') {
+                $r = New-Version $ExpectedSha $nonce
+                $r.Headers = @{'X-Vercel-Cache'='HIT'; Age='1016'; 'X-Private'='private-sentinel'}
+                if ($revision -eq 'cached') {
+                    $r.Headers['Cache-Control'] = 'public, max-age=0, must-revalidate'
+                }
+                if ($revision -eq 'stale') { $r.Headers['X-Vercel-Cache'] = 'STALE' }
+                return $r
+            }
+            return New-Version $revision $nonce
         }
+        if ($url -eq "$front/version.json") { return New-Manifest $build }
         if ($url -eq $front) { return New-Response $html text/html }
         if ($url.EndsWith('.js')) { return New-Response 'run()' text/javascript }
         if ($origin -eq $front) { return $cors }
@@ -296,6 +454,72 @@ Test-Case 'transient final read recovery' {
 }
 Test-Case 'final retry checks both revisions again' {
     (Invoke-Fixture @($main,$main,'unavailable',$main,$main,$older)).exitCode -eq 1
+}
+Test-Case 'matching start and cached final revision recover on paired retry' {
+    $r = Invoke-Fixture @($main,$main,'cached',$main,$main,$main)
+    $end = @($r.checks | Where-Object check -like 'revision.*.end')
+    (Test-SmokeReport $r) -and $r.exitCode -eq 0 -and $r.elapsedMs -eq 3000 -and
+        $end[0].attempts -eq 2 -and $end[1].attempts -eq 2
+}
+foreach ($case in 'cached','stale','no-lifetime') {
+    Test-Case "persistent $case caps final rounds and explains BLOCKED" {
+        $MaxAttempts = 10
+        $r = Invoke-Fixture @($main,$main,$case,$main,$case,$main,$main,$main)
+        $end = $r.checks | Where-Object check -eq revision.vercel.end
+        $reason = switch ($case) {
+            'cached' { 'revision CDN HIT' }
+            'stale' { 'CDN STALE' }
+            'no-lifetime' { 'revision CDN HIT' }
+        }
+        (Test-SmokeReport $r) -and $r.exitCode -eq 2 -and $end.status -eq 'BLOCKED' -and
+            $end.attempts -eq 2 -and $end.detail -eq "cached response, $reason" -and
+            ($r | ConvertTo-Json -Depth 5) -notmatch 'private-sentinel'
+    }
+}
+Test-Case 'cached result cannot mask change on other service' {
+    $r = Invoke-Fixture @($main,$main,'cached',$older,$main,$main)
+    $r.exitCode -eq 1 -and $r.elapsedMs -eq 0
+}
+Test-Case 'deployment changed during cache retry' {
+    (Invoke-Fixture @($main,$main,'cached',$main,$unknown,$main)).exitCode -eq 1
+}
+Test-Case 'superseded during cache retry' {
+    $ExpectedSha = $older
+    $r = Invoke-Fixture @($older,$older,'cached',$older,$main,$older) -during $older
+    $end = $r.checks | Where-Object check -eq revision.vercel.end
+    $r.exitCode -eq 1 -and $end.detail -eq 'superseded' -and $end.attempts -eq 2
+}
+Test-Case 'final cache retry respects attempt cap' {
+    $MaxAttempts = 1
+    $r = Invoke-Fixture @($main,$main,'cached',$main,$main,$main)
+    $r.exitCode -eq 2 -and $r.elapsedMs -eq 0
+}
+Test-Case 'final cache retry respects remaining deadline' {
+    $TotalSeconds = 3
+    $r = Invoke-Fixture @($main,$main,'cached',$main,$main,$main)
+    $r.exitCode -eq 2 -and $r.elapsedMs -eq 0
+}
+Test-Case 'new nonce recovers from replay on final read' {
+    $r = Invoke-Fixture @($main,$main,'replay',$main,$main,$main)
+    $end = $r.checks | Where-Object check -eq revision.vercel.end
+    $r.exitCode -eq 0 -and $end.attempts -eq 2 -and $r.elapsedMs -eq 3000
+}
+foreach ($case in 'replay','duplicate','extra') {
+    Test-Case "persistent $case blocks final verification" {
+        $r = Invoke-Fixture @($main,$main,$case,$main,$case,$main)
+        $end = $r.checks | Where-Object check -eq revision.vercel.end
+        (Test-SmokeReport $r) -and $r.exitCode -eq 2 -and $end.attempts -eq 2 -and $end.status -eq 'BLOCKED'
+    }
+}
+Test-Case 'late final response cannot confirm deployment' {
+    $r = Invoke-Fixture @($main,$main,'expired',$main)
+    $end = $r.checks | Where-Object check -eq revision.vercel.end
+    $r.exitCode -eq 2 -and $end.attempts -eq 1 -and $end.status -eq 'BLOCKED'
+}
+Test-Case 'static build mismatch fails frontend despite valid deployment' {
+    $r = Invoke-Fixture $all -build $older
+    $row = $r.checks | Where-Object check -eq frontend
+    $r.exitCode -eq 1 -and $row.status -eq 'FAIL' -and $row.detail -match 'mismatched build'
 }
 Test-Case 'cold wake respects Retry-After' {
     $r = Invoke-Fixture $all 1

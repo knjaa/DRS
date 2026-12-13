@@ -7,22 +7,80 @@ worker in one service. The Engine uses Neon PostgreSQL and private Render Key Va
 
 ## Run after deployment
 
-1. In the merged PR or the main commit list, copy the full **main commit** SHA.
+1. Confirm the Vercel project remains on Hobby and has available quota. In the
+   merged PR or the main commit list, copy the full **main commit** SHA.
    For a merge commit use the merge SHA. Check the existing Frontend, Backend
    and Docker Integration jobs for that commit.
 2. In Render, open the Engine service's Events and deployment details. Confirm
    a successful live deployment for that SHA. Check that it is still the tip
-   of main and no newer push or deploy is pending. In Vercel, open
+   of main and no newer push or deploy is pending. Record whether Render started
+   the deployment automatically or manually. A manual success leaves auto-deploy
+   unverified. In Vercel, open
    Deployments, filter to Production and check the Git source SHA, Ready state
    and assignment to `drs-client-mu.vercel.app`. A preview URL is insufficient.
-3. After the workflow is merged, choose **Actions → Production smoke → Run workflow**.
+3. Run the preflight below once. Require two fresh function responses with
+   distinct request nonces, a matching build manifest and matching Engine health.
+   Stop on missing evidence. Confirm no newer deployment is queued or running.
+4. After the workflow is merged, choose **Actions → Production smoke → Run workflow**.
    Coordinate a quiet merge window and recheck the main tip immediately before
    submitting. If the tip changed, wait for that deployment and start again.
    Select main and enter the confirmed full SHA as `expected_sha`. Read the step summary
-   and JSON log. Both FAIL and BLOCKED produce an unsuccessful Actions run.
+   and JSON log. Require all 20 mandatory checks to pass, overall PASS and exit 0.
+   The separate worker execution row stays NOT VERIFIED for KT1.
+   Both FAIL and BLOCKED produce an unsuccessful Actions run.
    The workflow never rolls back, redeploys, restarts, migrates or changes data.
 
-For a workstation with PowerShell 7.5+ and Git, run from the repository root.
+### Post-merge preflight
+
+Use PowerShell 7.5+ at the repository root after both dashboards show the
+merged SHA. Compare the printed tip to that SHA before sending requests.
+This uses the same strict validators as the workflow with no retries. Inspect
+only the selected headers locally. Share sanitized results only.
+
+```powershell
+git fetch origin
+if ($LASTEXITCODE) { throw 'Fetch failed' }
+$sha = git rev-parse origin/main
+$sha
+```
+
+```powershell
+. ./scripts/cloud-smoke.ps1 -ExpectedSha $sha
+if (!(Test-MainCommit $sha)) { throw 'Invalid main SHA' }
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$limit = 60000
+$handler = [Net.Http.HttpClientHandler]::new()
+$handler.AllowAutoRedirect = $handler.UseCookies = $false
+$client = [Net.Http.HttpClient]::new($handler)
+$client.MaxResponseContentBufferSize = 8MB
+try {
+    $previous = $null
+    foreach ($i in 1,2) {
+        $r = Get-VercelRevision
+        $why = $null
+        $state = try { Get-RevisionState $r -CacheDetail ([ref]$why) } catch { 'invalid JSON' }
+        [pscustomobject]@{
+            Read = $i
+            HTTP = $r.Code
+            State = $state
+            NoStore = 'no-store' -in ($r.Headers['Cache-Control'] -split '\s*,\s*')
+            Age = if ($r.Headers.Age -match '\A[0-9]{1,10}\z') { $r.Headers.Age }
+            Edge = if ($r.Headers['X-Vercel-Cache'] -match '\A(MISS|BYPASS|HIT|STALE|UPDATING|REVALIDATED)\z') { $Matches[1] }
+        } | Format-List
+        if ($state -ne 'matched' -or $r.RequestNonce -ceq $previous) {
+            throw "Revision unconfirmed $state $why"
+        }
+        $previous = $r.RequestNonce
+    }
+    if (!(Test-BuildManifest (Get-Response "$front/version.json"))) { throw 'Build mismatch' }
+    $health = Get-Response "$engine/api/health"
+    if ((Get-RevisionState $health -Backend) -ne 'matched') { throw 'Engine unconfirmed' }
+    'Preflight passed'
+} finally { $client.Dispose() }
+```
+
+### Workstation smoke
+
 Refresh origin/main before using local ancestry evidence. Use the following
 example only when origin/main is the revision you confirmed in the dashboards.
 
@@ -59,8 +117,9 @@ temporary module asset failures and integer worker counts below one. Backoff dou
 to the cap. A longer Retry-After
 (date or seconds) takes precedence if it fits. No sleep starts if it would consume
 the remaining budget. CORS and sockets run once. A transient final read failure
-allows one more paired round within the retry and time limits, unless a different
-revision was observed. There is no
+or unconfirmed cache freshness allows at most one more paired round. Both URLs
+get new nonces. MaxAttempts, Retry-After and the remaining overall budget still
+apply. A confirmed change or supersession stops retries immediately. There is no
 periodic keep-alive. A deadline can prevent later checks from running. Zero
 attempts and an explicit status then appear in the report.
 
@@ -78,7 +137,41 @@ entry under `/assets/` and require HTTP 200 and nonempty JavaScript with a JS
 media type. This samples the current Vite HTML format. It does not execute the
 bundle or validate lazy imports.
 
-**Revision metadata.** The Vite build emits `dist/version.json` from
+**Deployment freshness.** With the [Vite](https://vercel.com/docs/frameworks/frontend/vite)
+project root set to `client/`, Vercel detects `api/revision.js` as one
+[Node.js function](https://vercel.com/docs/functions/runtimes/node-js).
+The smoke script calls `GET /api/revision?nonce=<32 hex digits>` on the
+production frontend. The function reads only the runtime
+[VERCEL_GIT_COMMIT_SHA](https://vercel.com/docs/environment-variables/system-environment-variables)
+and returns exactly three fields on success.
+
+```json
+{"commit_sha":"0123456789abcdef0123456789abcdef01234567","timestamp":"2026-12-13T00:00:00.000Z","nonce":"0123456789abcdef0123456789abcdef"}
+```
+
+Invalid queries return 400, other methods 405 and missing or invalid system
+metadata 503. Error bodies are empty. All responses set `no-store` on
+`Cache-Control`, `CDN-Cache-Control` and `Vercel-CDN-Cache-Control`.
+[Vercel consumes its own highest-priority header](https://vercel.com/docs/caching/cache-control-headers).
+Require `Cache-Control: no-store` and check any visible CDN policies for the same
+directive. Reject HIT, STALE, UPDATING, positive or malformed Age and stale warnings.
+
+Every request uses a new cryptographically random 128-bit nonce. Require an
+exact case-sensitive echo and a UTC timestamp with three fractional digits
+and a literal Z. Allow five seconds of clock skew before request start or
+after the measured request duration, bounded by HttpSeconds. An echoed nonce
+binds the response to this request. It provides no authentication. The public
+function has no session, storage, Engine or external service access.
+
+The [Hobby plan](https://vercel.com/docs/plans/hobby) includes
+[functions within its limits](https://vercel.com/docs/functions/limitations)
+for personal, non-commercial use. Confirm eligibility and project usage in the
+dashboard. A normal revision run sends two function requests. Defaults allow
+at most 10 initial and 2 final requests, or 30 initial and 2 final at the
+highest MaxAttempts. The preflight adds two. Availability mode sends none.
+These bounds apply to the smoke client. Other public traffic also consumes quota.
+
+**Build consistency.** The Vite build emits `dist/version.json` from
 [Vercel's Vite variable](https://vercel.com/docs/environment-variables/framework-environment-variables)
 `VITE_VERCEL_GIT_COMMIT_SHA`. Verify that the project uses Vite, has Git source
 metadata and exposes system environment variables at build time. No unprefixed
@@ -89,9 +182,16 @@ the following shape.
 {"commit_sha":"0123456789abcdef0123456789abcdef01234567"}
 ```
 
+In revision mode the existing frontend row also requires HTTP 200, JSON and
+exactly this single field matching the expected full SHA. An invalid or
+mismatched artifact fails that row. Vercel [caches static files by design](https://vercel.com/docs/caching/cdn-cache).
+Production returned HIT with Age 61 and 118 despite the route-specific
+`no-store` rule. Keep that rule and accept cached artifacts only for the build
+comparison. The static manifest never substitutes for a fresh function response.
+
 **Engine.** GET https://drs-engine.onrender.com/api/health reports
 [Render's commit](https://render.com/docs/environment-variables) from
-`RENDER_GIT_COMMIT`. Both producers emit lowercase full SHAs or JSON null for
+`RENDER_GIT_COMMIT`. The static manifest and Engine emit lowercase full SHAs or JSON null for
 missing or malformed metadata, including ordinary Docker and local builds.
 Older Engine responses may omit the field. Both 200 and 503 responses include
 the field in the updated Engine and send Cache-Control no-store.
@@ -113,9 +213,9 @@ Use an approved KT1 task or seek approval for a private, short-lived, bounded
 no-op job receipt tied to a deployment. Keep D15 diagnostics off in production.
 
 **Revision agreement.** Each polling round uses fresh query nonces and
-no-cache/no-store request headers. Explicit stale signals fail freshness checks.
-For static version metadata a CDN HIT is acceptable with zero or absent Age.
-Positive Age requires an unexpired s-maxage or max-age. Engine metadata requires
+no-cache/no-store request headers. A matching SHA cannot override missing or
+stale freshness evidence. An inconclusive HTTP 200 from the function is
+eligible for the same bounded paired retry as a cached response. Engine metadata requires
 no-store, no positive Age and no cache HIT. HTML fallbacks, duplicate JSON keys
 and unexpected fields in the static manifest cannot confirm a SHA. Both services must
 match in the same initial round. Check the Engine SHA again on the readiness
@@ -158,6 +258,11 @@ events or production diagnostics are invoked.
 | 1 | FAIL | A mandatory check failed, including a verified supersession, changed revision or operational timeout. Takes precedence |
 | 2 | BLOCKED | No mandatory failure but required revision evidence is missing or inconclusive |
 
+The manual verification step uses `pwsh -File` to preserve exit 2. The default
+Actions PowerShell wrapper uses `-Command`, which can map a script's nonzero exit
+to 1. Both 1 and 2 fail the Actions step. Check the JSON and summary for the
+distinction between FAIL and BLOCKED.
+
 The deferred worker row never changes the code. Invalid arguments or a rejected
 workflow input fail before polling. Example excerpts from a run on older services:
 
@@ -170,7 +275,11 @@ BLOCKED in 6432 ms (exit 2)
 
 - Missing SHA: check provider Git integration, framework preset, system variable
   exposure and whether the deployed revision includes the metadata producers.
-  For cached responses inspect CDN cache settings with the infrastructure owner.
+- For `cached response, revision CDN HIT`, nonce mismatch or an invalid timestamp,
+  verify function routing, the production alias and clock synchronization.
+  Record only the fixed reason, validated Age or recognized cache status.
+  Never share raw headers, nonces, response bodies or environment values.
+  Escalate repeated failures to the owner. Keep the freshness checks intact.
 - Degraded dependency or zero workers: review Render startup, migration and
   supervisor logs with the owner. Verify Neon and Key Value availability there.
   Never connect to private production stores from this test.
@@ -232,12 +341,22 @@ its parent for ancestry cases. No cloud services are contacted by the tests.
 The second command needs an isolated Docker stack serving the frontend on
 http://localhost:58080 and Engine on http://127.0.0.1:55000, with the frontend
 origin in that stack's local env file. Expect BLOCKED without revision evidence.
-For an isolated end-to-end fixture, pass the same full test SHA to the Vite
-build process and the Engine runtime using the two variables above. Rebuild
-the client and recreate the Engine in the temporary stack. Run with
-`-Local -ExpectedSha $sha -MaxAttempts 1`. Expect PASS with one deferred worker
-row. Repeat with an older Engine SHA to exercise BLOCKED. These values are
-controlled test inputs and establish no provider deployment evidence.
+
+For the revision fixture, run only the isolated Engine, database, Redis and
+worker, with `RENDER_GIT_COMMIT` set to the test SHA. Leave port 58080 free.
+The local Vite dev proxy and Docker nginx do not run Vercel Functions.
+With Node 22, the locked client dependencies and pwsh on PATH, run from the root.
+
+```powershell
+$env:VITE_VERCEL_GIT_COMMIT_SHA = git rev-parse HEAD
+npm --prefix client run build
+node scripts/tests/revision-local.mjs
+```
+
+The loopback fixture serves the build and real handler with controlled metadata.
+It checks matching revisions, recovery, replay, revision change, a mismatched
+build and availability mode, then closes the server. These inputs establish
+no provider deployment evidence.
 Use the existing `scripts/smoke.ps1` only for its separate local diagnostic
 round trip. Run the normal frontend, backend and [contract tests](api/README.md)
 for producer and schema coverage.

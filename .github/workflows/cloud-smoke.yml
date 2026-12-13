@@ -34,10 +34,12 @@ jobs:
         run: pwsh -NoProfile -File scripts/tests/cloud-smoke.Tests.ps1
 
       - name: Verify deployed main revision
-        shell: pwsh
+        # The default pwsh -Command wrapper maps an explicit exit 2 to 1.
+        shell: pwsh -NoProfile -NonInteractive -File {0}
         env:
           TARGET_SHA: ${{ inputs.expected_sha }}
         run: |
+          $ErrorActionPreference = 'Stop'
           . ./scripts/cloud-smoke.ps1
           if (!(Test-MainCommit $env:TARGET_SHA)) {
               'Invalid SHA or missing from main history.' >> $env:GITHUB_STEP_SUMMARY
@@ -55,7 +57,7 @@ jobs:
           }
           $report | ConvertTo-Json -Depth 5
           @(
-              "## Production smoke $($report.result)"
+              "## Production smoke $($report.result) (exit $($report.exitCode))"
               "Expected $ExpectedSha in $($report.elapsedMs) ms"
               ''
               '| Check | Status | Attempts | ms | Detail |'

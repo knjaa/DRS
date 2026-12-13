@@ -46,7 +46,13 @@ function Get-Response($url, $origin, [switch]$Options) {
         $response = $client.SendAsync($message, $timer.Token).GetAwaiter().GetResult()
         try {
             $headers = @{}
-            foreach ($pair in $response.Headers) { $headers[$pair.Key] = $pair.Value -join ',' }
+            foreach ($pair in $response.Headers) {
+                if ($pair.Key -in 'Cache-Control','CDN-Cache-Control','Vercel-CDN-Cache-Control',
+                    'Age','X-Vercel-Cache','CF-Cache-Status','Warning',
+                    'Access-Control-Allow-Origin','Access-Control-Allow-Methods','Access-Control-Allow-Headers') {
+                    $headers[$pair.Key] = $pair.Value -join ','
+                }
+            }
             $after = $response.Headers.RetryAfter
             $wait = if ($after.Date) { ($after.Date - [DateTimeOffset]::UtcNow).TotalSeconds }
                     elseif ($after.Delta) { $after.Delta.TotalSeconds } else { 0 }
@@ -59,6 +65,13 @@ function Get-Response($url, $origin, [switch]$Options) {
             }
         } finally { $response.Dispose() }
     } finally { $timer.Dispose(); if ($message) { $message.Dispose() } }
+}
+
+function Test-BuildManifest($response) {
+    if ($response.Code -ne 200 -or $response.Type -ne 'application/json') { return $false }
+    try { $data = Read-ObjectJson $response.Body } catch { return $false }
+    return $data.psbase.Count -eq 1 -and $data['commit_sha'] -is [string] -and
+        $data['commit_sha'] -cmatch '\A[0-9a-fA-F]{40}\z' -and $data['commit_sha'] -ieq $ExpectedSha
 }
 
 function Test-Frontend($response) {
@@ -85,6 +98,16 @@ function Test-Frontend($response) {
             [string]::IsNullOrWhiteSpace($asset.Body) -or $asset.Body.TrimStart().StartsWith('<')) {
             return $false
         }
+    }
+    if ($ExpectedSha) {
+        # The CDN may serve a cached build artifact. Only the function proves freshness.
+        $manifest = Get-Response "$front/version.json"
+        if (Test-Transient $manifest.Code) {
+            $response.Wait = $manifest.Wait
+            $response.AssetRetry = $true
+        }
+        $response.Manifest = Test-BuildManifest $manifest
+        return $response.Manifest
     }
     return $true
 }
@@ -254,34 +277,71 @@ function Test-MainCommit([string]$sha) {
     return $LASTEXITCODE -eq 0
 }
 
-function Test-FreshMetadata($headers, [switch]$Backend) {
+# Return only fixed labels and validated numbers. Raw CDN headers can contain private data.
+function Get-CacheRejection($headers, [switch]$Backend) {
     $cache = $headers['Cache-Control'] -split '\s*,\s*'
     $cdn = @($headers['X-Vercel-Cache'], $headers['CF-Cache-Status']) -join ','
-    if ($cdn -match '\b(STALE|UPDATING)\b' -or $headers.Warning -match '\b11[01]\b') { return $false }
+    if ($cdn -match '\bSTALE\b') { return 'CDN STALE' }
+    if ($cdn -match '\bUPDATING\b') { return 'CDN UPDATING' }
+    if ($headers.Warning -match '\b(11[01])\b') { return "Warning $($Matches[1])" }
     $age = $headers.Age
-    if ($null -ne $age -and $age -notmatch '\A[0-9]{1,10}\z') { return $false }
-    if ($Backend) {
-        return 'no-store' -in $cache -and [long]$age -eq 0 -and $cdn -notmatch '\bHIT\b'
-    }
-    # A static HIT can be fresh. Positive Age needs a remaining shared-cache lifetime.
-    if ([long]$age -eq 0) { return $true }
-    foreach ($directive in 's-maxage','max-age') {
-        foreach ($item in $cache) {
-            if ($item -match "^$directive=([0-9]{1,10})$") { return [long]$age -lt [long]$Matches[1] }
+    if ($null -ne $age -and $age -notmatch '\A[0-9]{1,10}\z') { return 'invalid Age' }
+    $source = if ($Backend) { 'health' } else { 'revision' }
+    if ($cdn -match '\bHIT\b') { return "$source CDN HIT" }
+    if ([long]$age -gt 0) { return "$source Age=$age" }
+    if ('no-store' -notin $cache) { return "$source missing no-store" }
+    if (!$Backend) {
+        # Vercel consumes its own header. Any visible overriding policy must agree.
+        foreach ($name in 'CDN-Cache-Control','Vercel-CDN-Cache-Control') {
+            if ($headers.ContainsKey($name) -and 'no-store' -notin ($headers[$name] -split '\s*,\s*')) {
+                return "$name missing no-store"
+            }
         }
     }
-    return $false
 }
 
-function Get-RevisionState($response, [switch]$Backend) {
+function Get-VercelRevision {
+    $nonce = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(16))
+    $started = [DateTimeOffset]::UtcNow
+    $tick = Get-Elapsed
+    $r = Get-Response "$front/api/revision?nonce=$nonce"
+    $r.DurationMs = (Get-Elapsed) - $tick
+    $r.Started = $started
+    $r.RequestNonce = $nonce
+    return $r
+}
+
+function Test-RevisionTimestamp($value, $response) {
+    if ($value -isnot [string] -or $value.Length -ne 24 -or $response.Started -isnot [DateTimeOffset] -or
+        $null -eq $response.DurationMs -or $response.DurationMs -lt 0 -or
+        $response.DurationMs -gt 1000 * $HttpSeconds) { return $false }
+    $stamp = [DateTimeOffset]::MinValue
+    if (![DateTimeOffset]::TryParseExact($value, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'",
+        [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal,
+        [ref]$stamp)) { return $false }
+    # Allow five seconds of clock skew on each side of the measured request.
+    return $stamp -ge $response.Started.AddSeconds(-5) -and
+        $stamp -le $response.Started.AddMilliseconds($response.DurationMs + 5000)
+}
+
+function Get-RevisionState($response, [switch]$Backend, [ref]$CacheDetail) {
     if ($response.Code -ne 200 -or $response.Type -ne 'application/json') {
         return 'metadata unavailable'
     }
     $data = Read-ObjectJson $response.Body
-    $sha = $data.commit_sha
+    $sha = $data['commit_sha']
     if ($sha -isnot [string] -or $sha -cnotmatch '\A[0-9a-fA-F]{40}\z') { return 'metadata unavailable' }
-    if (!(Test-FreshMetadata $response.Headers -Backend:$Backend)) { return 'cached response' }
-    if (!$Backend -and $data.psbase.Count -ne 1) { return 'unexpected version fields' }
+    $rejection = Get-CacheRejection $response.Headers -Backend:$Backend
+    if ($rejection) {
+        if ($null -ne $CacheDetail) { $CacheDetail.Value = $rejection }
+        return 'cached response'
+    }
+    if (!$Backend) {
+        if ($data.psbase.Count -ne 3) { return 'unexpected revision fields' }
+        if ($data['nonce'] -isnot [string] -or $data['nonce'] -cnotmatch '\A[0-9a-fA-F]{32}\z' -or
+            !$data['nonce'].Equals($response.RequestNonce)) { return 'nonce mismatch' }
+        if (!(Test-RevisionTimestamp $data['timestamp'] $response)) { return 'invalid or stale timestamp' }
+    }
     if ($sha -ieq $ExpectedSha) { return 'matched' }
     if ((Test-MainCommit $sha) -and (Test-MainCommit $ExpectedSha)) {
         $PSNativeCommandUseErrorActionPreference = $false
@@ -294,25 +354,34 @@ function Get-RevisionState($response, [switch]$Backend) {
 function Invoke-Sync([switch]$Final) {
     $start = Get-Elapsed
     $phase = if ($Final) { 'end' } else { 'start' }
-    $urls = [ordered]@{vercel="$front/version.json"; render="$engine/api/health"}
+    $services = 'vercel','render'
     $states = @{}
+    $details = @{}
     $counts = @{vercel=0; render=0}
     $attempt = 0
     do {
         $attempt++
         $after = 0
         $transient = $false
-        foreach ($key in $urls.Keys) {
+        foreach ($key in $services) {
             $states[$key] = 'deadline'
             if (!$ExpectedSha) { $states[$key] = 'no expected SHA'; continue }
             if ((Get-Elapsed) -ge $limit) { continue }
             $counts[$key]++
             try {
-                $r = Get-Response ($urls[$key] + '?smoke=' + [guid]::NewGuid().ToString('N'))
+                $r = if ($key -eq 'vercel') { Get-VercelRevision }
+                     else { Get-Response ("$engine/api/health?smoke=" + [guid]::NewGuid().ToString('N')) }
                 $after = [Math]::Max([double]$after,[double]$r.Wait)
                 if (Test-Transient $r.Code) { $transient = $true }
-                $states[$key] = Get-RevisionState $r -Backend:($key -eq 'render')
-                if ((Get-Elapsed) -ge $limit) { $states[$key] = 'deadline' }
+                $reason = $null
+                $states[$key] = Get-RevisionState $r -Backend:($key -eq 'render') -CacheDetail ([ref]$reason)
+                if ($key -eq 'vercel' -and $r.Code -eq 200 -and
+                    $states[$key] -notin 'matched','different revision','superseded') { $transient = $true }
+                if ($states[$key] -eq 'cached response') {
+                    $transient = $true
+                    $details[$key] = $reason
+                }
+                if ((Get-Elapsed) -ge $limit -and $states[$key] -eq 'matched') { $states[$key] = 'deadline' }
             } catch {
                 $states[$key] = 'transport or metadata error'
                 $transient = $true
@@ -322,7 +391,7 @@ function Invoke-Sync([switch]$Final) {
             ($Final -and (!$transient -or 'different revision' -in $states.Values -or $attempt -ge 2)) -or
             ($states.vercel -eq 'matched' -and $states.render -eq 'matched')) { break }
     } while (Wait-Retry $attempt $after)
-    foreach ($key in $urls.Keys) {
+    foreach ($key in $services) {
         $state = $states[$key]
         $status = switch ($state) {
             'matched' { 'PASS' }
@@ -332,7 +401,8 @@ function Invoke-Sync([switch]$Final) {
             }
             default { 'BLOCKED' }
         }
-        Add-Check "revision.$key.$phase" $status $state $counts[$key] $start
+        $detail = if ($state -eq 'cached response') { "$state, $($details[$key])" } else { $state }
+        Add-Check "revision.$key.$phase" $status $detail $counts[$key] $start
     }
     return $states
 }
@@ -417,6 +487,9 @@ function Invoke-Readiness($kind) {
                 $fields.frontend = Test-Frontend $response
                 $retry = $retry -or $response.AssetRetry
                 $reason += ', DRS HTML and module assets'
+                if ($null -ne $response.Manifest) {
+                    $reason += if ($response.Manifest) { ', build SHA matched' } else { ', invalid or mismatched build manifest' }
+                }
             } else {
                 $fields = Test-Health $response
                 if ($response.Code -eq 200 -and $fields['health.json'] -and !$fields.workers -and
@@ -439,13 +512,15 @@ function Invoke-Readiness($kind) {
         Add-Check $name $status $detail $attempt $start
     }
     if ($kind -eq 'health' -and $initial.render -eq 'matched' -and $fields['health.json']) {
-        $state = try { Get-RevisionState $response -Backend } catch { 'metadata unavailable' }
+        $reason = $null
+        $state = try { Get-RevisionState $response -Backend -CacheDetail ([ref]$reason) } catch { 'metadata unavailable' }
         $status = switch ($state) {
             'matched' { 'PASS' }
             'different revision' { 'FAIL' }
             'superseded' { 'FAIL' }
             default { 'BLOCKED' }
         }
+        if ($reason) { $state = "$state, $reason" }
         Add-Check revision.render.health $status $state $attempt $start
     }
 }
