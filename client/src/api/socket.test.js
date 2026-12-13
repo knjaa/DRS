@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('socket.io-client', () => ({
   io: vi.fn(() => {
@@ -14,12 +14,13 @@ vi.mock('socket.io-client', () => ({
 }))
 
 const { io } = await import('socket.io-client')
-const { socket, reconnectSocket } = await import('./socket.js')
+const { closeSocket, socket, reconnectSocket } = await import('./socket.js')
 
 describe('shared Socket.IO client', () => {
   const [url, options] = io.mock.calls[0]
 
   beforeEach(() => {
+    closeSocket() // forget retries of the previous test
     socket.connect.mockClear()
     socket.disconnect.mockClear()
     socket.active = false
@@ -74,5 +75,62 @@ describe('shared Socket.IO client', () => {
     reconnectSocket()
     expect(socket.disconnect).not.toHaveBeenCalled()
     expect(socket.connect).not.toHaveBeenCalled()
+  })
+
+  describe('retries', () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it('backs off when the Engine keeps closing the connection', () => {
+      socket.connect.mockImplementation(() => {
+        socket.fire('connect')
+        socket.fire('disconnect', 'io server disconnect')
+      })
+      socket.fire('disconnect', 'io server disconnect')
+      vi.advanceTimersByTime(120_000)
+      socket.connect.mockImplementation(() => {})
+      // After 0, 1, 3, 7, 15, 31, 61 and 91 seconds.
+      expect(socket.connect).toHaveBeenCalledTimes(8)
+    })
+
+    it('reconnects immediately again after a stable connection', () => {
+      socket.fire('disconnect', 'io server disconnect')
+      socket.fire('connect')
+      vi.advanceTimersByTime(10_000)
+      socket.fire('disconnect', 'io server disconnect')
+      expect(socket.connect).toHaveBeenCalledTimes(2)
+    })
+
+    it('retries when the Engine could not verify the token', () => {
+      socket.fire('connect_error', new Error('authentication unavailable'))
+      socket.fire('connect_error', new Error('authentication unavailable'))
+      expect(socket.connect).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1000)
+      expect(socket.connect).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not retry a rejected token, but reconnects once the token changed', () => {
+      socket.fire('connect_error', new Error('unauthorized'))
+      vi.advanceTimersByTime(120_000)
+      expect(socket.connect).not.toHaveBeenCalled()
+      reconnectSocket()
+      expect(socket.connect).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves transport failures to the library', () => {
+      socket.active = true
+      socket.fire('connect_error', new Error('xhr poll error'))
+      vi.advanceTimersByTime(120_000)
+      expect(socket.connect).not.toHaveBeenCalled()
+    })
+
+    it('closeSocket() cancels a pending retry', () => {
+      socket.fire('disconnect', 'io server disconnect')
+      socket.fire('disconnect', 'io server disconnect')
+      closeSocket()
+      vi.advanceTimersByTime(120_000)
+      expect(socket.connect).toHaveBeenCalledTimes(1)
+      expect(socket.disconnect).toHaveBeenCalledTimes(1)
+    })
   })
 })

@@ -16,7 +16,8 @@ the Engine. Avoid sending requests from a preview to the demonstration deploymen
   Health is public. Both operations marked `x-development-only: true` are diagnostics
   (D15), disabled by default in production. Their absence means Flask can return its ordinary
   404. The ping result includes development process metadata. Never reuse it for business jobs.
-- Implemented business operations: register, login, logout and getProfile (R5–R8, backend).
+- Implemented business operations: register, login, logout and getProfile (R5–R8), used by the
+  client through [AuthContext](../../client/src/auth/AuthContext.jsx).
 - `x-implementation-status: proposed` describes a future operation for review. No other
   business wire contract has recorded team approval yet. Architecture §3 already specifies
   login/logout, role submission and decision, logging a catch, forecast and report flows.

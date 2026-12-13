@@ -6,6 +6,7 @@ import App from './App.jsx'
 
 vi.mock('./api/socket.js', () => ({
   socket: { on: vi.fn(), off: vi.fn(), connect: vi.fn(), disconnect: vi.fn() },
+  closeSocket: vi.fn(),
 }))
 
 function jsonResponse(status, body) {
@@ -18,6 +19,7 @@ function jsonResponse(status, body) {
 describe('App health dashboard with the real REST client', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn())
+    window.location.hash = '#/diagnostics'
   })
 
   it('shows the degraded report the Engine returns with 503', async () => {

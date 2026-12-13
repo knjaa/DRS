@@ -27,13 +27,15 @@ This branch is the **architecture bootstrap**. What runs today:
 - Socket.IO connections are authenticated against the JWT blocklist and the current database
   role (anonymous connections stay allowed for public events);
 - authentication API: `POST /api/auth/register`, `/login` (lockout after three failures) and
-  `/logout`, `GET /api/users/me` (contract: [docs/api](docs/api/README.md)); no UI yet;
+  `/logout`, `GET /api/users/me` (contract: [docs/api](docs/api/README.md));
+- client: registration, login with lockout countdown, session restore, logout, and route guards by
+  role ([how to add a page](docs/architecture.md#311-client-session-and-page-access));
 - `POST /api/system/ping` shows the Client → Engine → Redis queue → Worker → Socket.IO → Client
   round trip (template for e-mail, PDF and scoring jobs);
 - unit-tested circuit breaker, weather client with stale-cache fallback and initial
   favourability scoring.
 
-The remaining feature endpoints and UI (auth UI, users, locations, catches, comments,
+The remaining feature endpoints and UI (users, locations, catches, comments,
 forecast page, admin, PDF reports) are **pending** — see the status column in
 [docs/architecture.md §5](docs/architecture.md#5-requirement--component-map) and the order in §8.
 
@@ -80,8 +82,8 @@ It checks health (database, migrations, Redis, worker), a real Socket.IO connect
 nginx (`system:hello`, refusal of an invalid token), the REST → worker job round trip and the
 worker → Redis → Socket.IO `system:pong` event. Expected last line: `SMOKE TEST PASSED`
 (use `-BaseUrl http://localhost:<CLIENT_PORT>` if you changed the port). In the browser, open
-http://localhost:8080 and click
-**Ping worker**: a `system:pong` event from the worker appears in the list.
+http://localhost:8080/#/diagnostics and click **Ping worker**: a `system:pong` event from the worker
+appears in the list. The page exists only on the dev server and on `localhost`.
 
 ```powershell
 docker compose -f docker-compose.test.yml run --rm --build tests   # Ruff + pytest on PostgreSQL
@@ -178,6 +180,8 @@ to check both deployed revisions, readiness, CORS and Socket.IO.
 ```
 client/              React + Vite SPA
   src/api/           REST (http.js) and Socket.IO (socket.js) clients
+  src/auth/          session, route guards, validation
+  src/pages/         one component per route
   nginx.conf.template  reverse proxy to the Engine (ENGINE_UPSTREAM)
 engine/              Flask Engine and worker (one image, two entry points)
   app/api/           REST blueprints        app/models/   SQLAlchemy models

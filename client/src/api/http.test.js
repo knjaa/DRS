@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError, getToken } from './http.js'
+import {
+  api,
+  ApiError,
+  clearToken,
+  getToken,
+  getTokenExpiry,
+  onUnauthorized,
+  storeToken,
+} from './http.js'
 
 function response(status, body, { contentType = 'application/json', statusText } = {}) {
   const text = body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body)
@@ -154,5 +162,77 @@ describe('api()', () => {
     })
 
     await expect(api('/health')).rejects.toMatchObject({ name: 'ApiError', status: 200 })
+  })
+})
+
+describe('session helpers', () => {
+  const answer = (status, headers = {}) => new Response('{}', { status, headers })
+  const stubFetch = (implementation) => vi.stubGlobal('fetch', vi.fn(implementation))
+
+  it('stores the token with its expiry and clears both', () => {
+    const before = Date.now()
+    storeToken('jwt-1', 3600)
+    expect(getToken()).toBe('jwt-1')
+    expect(getTokenExpiry()).toBeGreaterThanOrEqual(before + 3_600_000)
+    clearToken()
+    expect(localStorage).toHaveLength(0)
+    expect(getTokenExpiry()).toBeNull()
+  })
+
+  it('omits the stored token with auth: false', async () => {
+    storeToken('jwt-1', 3600)
+    stubFetch(async () => answer(200))
+    await api('/auth/login', { method: 'POST', auth: false })
+    expect(fetch.mock.calls[0][1].headers).toEqual({})
+  })
+
+  it.each([
+    ['900', 900],
+    ['Wed, 21 Oct 2026 07:28:00 GMT', null],
+    [undefined, null],
+  ])('exposes Retry-After %s as %s', async (header, expected) => {
+    stubFetch(async () => answer(429, header ? { 'retry-after': header } : {}))
+    await expect(api('/auth/login')).rejects.toMatchObject({ status: 429, retryAfter: expected })
+  })
+
+  describe('onUnauthorized()', () => {
+    let listener
+    let stop
+    beforeEach(() => {
+      listener = vi.fn()
+      stop = onUnauthorized(listener)
+      storeToken('jwt-1', 3600)
+      return () => stop()
+    })
+
+    it('reports a 401 for the current token until unsubscribed', async () => {
+      stubFetch(async () => answer(401))
+      await expect(api('/users/me')).rejects.toMatchObject({ status: 401 })
+      expect(listener).toHaveBeenCalledTimes(1)
+      stop()
+      await expect(api('/users/me')).rejects.toMatchObject({ status: 401 })
+      expect(listener).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([403, 429, 503])('does not report %d', async (status) => {
+      stubFetch(async () => answer(status))
+      await expect(api('/users/me')).rejects.toMatchObject({ status })
+      expect(listener).not.toHaveBeenCalled()
+    })
+
+    it('does not report a 401 for a token that was replaced meanwhile', async () => {
+      stubFetch(async () => {
+        storeToken('jwt-2', 3600)
+        return answer(401)
+      })
+      await expect(api('/users/me')).rejects.toMatchObject({ status: 401 })
+      expect(listener).not.toHaveBeenCalled()
+    })
+
+    it('does not report a 401 for a request without a token', async () => {
+      stubFetch(async () => answer(401))
+      await expect(api('/auth/login', { auth: false })).rejects.toMatchObject({ status: 401 })
+      expect(listener).not.toHaveBeenCalled()
+    })
   })
 })
