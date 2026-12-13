@@ -82,8 +82,8 @@ All rooms end with disconnection. [D17](../../engine/app/realtime.py) requires
 account deletion (deleteUser) or committed role change (decideRoleRequest).
 The helper reads known SIDs, requests disconnect on / through the shared manager and
 removes those IDs. Its count measures known SIDs, not confirmed delivery. The client
-explicitly calls connect on `io server disconnect`. Each session presents its own
-current token again. Logout revokes the specific token until expiry. Other valid
+explicitly calls connect on `io server disconnect`, with back-off if it keeps happening.
+Each session presents its own current token again. Logout revokes the specific token until expiry. Other valid
 tokens for that account may reconnect. A deleted account cannot authenticate.
 
 After login or logout update local token storage and call reconnectSocket() for an

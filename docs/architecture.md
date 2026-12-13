@@ -181,7 +181,7 @@ All key names and TTLs are centralised in `engine/app/services/cache.py`.
    With the Redis message queue the disconnect reaches whichever Engine replica holds each
    socket; the worker can trigger it too via `disconnect_user_sockets(uid, sio=emitter())`.
    The client reconnects automatically after such a server-initiated disconnect
-   (`client/src/api/socket.js`) and calls `reconnectSocket()` after login/logout.
+   (`client/src/api/socket.js`) and calls `reconnectSocket()` after login/logout (§3.11).
 
 5. Socket.IO ignores a disconnect request for a socket whose connect handler is still running,
    and a token can expire while a socket is open. One background thread per authenticated socket
@@ -273,6 +273,54 @@ def get_catch(catch_id): ...
 - When an operation is marked `implemented` in `docs/api/openapi.yaml`, the contract suite checks
   that it answers 401 without a token and 403 for each role missing from its `x-roles`.
 
+### 3.11 Client session and page access
+
+`client/src/auth/AuthContext.jsx` owns the session. Pages read it with `useAuth()`; nothing else
+touches the stored token or opens and closes the shared socket.
+
+| `status` | Meaning |
+|---|---|
+| `loading` | a token is stored and `GET /api/users/me` is being asked about it |
+| `authenticated` | `user` holds the Engine's answer, including the current database role |
+| `unavailable` | a token is stored but could not be checked (network failure, 502/503); it is kept, and the check repeats on "Try again" or when the socket connects again |
+| `anonymous` | no token |
+
+- The token stays in `localStorage` under `token`, with its expiry in `token_expires_at`. The
+  session ends on the device after 60 minutes; there is no refresh token (D7).
+- Only a `401` to the token stored right now ends the session. `api()` reports it for **every**
+  call, so pages must not handle expired sessions themselves. A 403, 503 or network failure never
+  signs anyone out; show `describeError(error)` from `src/api/errors.js`.
+- Logout clears the device first and then revokes the token. If the Engine cannot confirm it, the
+  user is told that the token may stay valid until it expires.
+- Every start or end of a session, also in another tab, invalidates requests still in flight, so a
+  late answer cannot restore it.
+- An authenticated `system:hello` reloads the user. The Engine closes sockets after a role change
+  (§3.8), so an approved author sees the new role without signing in again.
+- `socket.js` reconnects after a forced disconnect with back-off (at once, then 1 s up to 30 s).
+  After `connect_error: unauthorized` the session is first checked over REST, so a revoked token
+  is not retried.
+
+**Adding a page.** Register the route in `client/src/App.jsx` inside the `AppLayout` route:
+
+```jsx
+<Route path="locations" element={<LocationsPage />} />              {/* public */}
+<Route element={<RequireAuth />}>                                   {/* any signed-in user */}
+  <Route path="favorites" element={<FavoritesPage />} />
+</Route>
+<Route element={<RequireAuth roles={[ROLES.AUTHOR]} />}>            {/* exactly the x-roles */}
+  <Route path="locations/new" element={<NewLocationPage />} />
+</Route>
+```
+
+Inside a guarded page `useAuth().user` is always set. For a single control use
+`hasRole(ROLES.ADMIN) && <DeleteButton />`, and compare `user.id` with the owner for ownership.
+Roles are not ranked: list every role that may enter. Navigation links go into
+`components/AppLayout.jsx`, forms can use `components/useForm.js` and `Field.jsx`, and live events
+use `socket.on`/`socket.off` in an effect, without `connect()` or `disconnect()`.
+
+The guards only decide what is shown. Every endpoint still needs the helpers of §3.10. If an
+action answers 403 although the page allowed it, call `refreshUser()`: the role may have changed.
+
 ## 4. Failure handling
 
 | Failure | Behaviour |
@@ -290,14 +338,14 @@ def get_catch(catch_id): ...
 
 | # | Spec requirement | Owning component | Communication | Data store | Status |
 |---|---|---|---|---|---|
-| R1 | Client is React/Angular SPA (React → Vite) | Client | REST + WebSocket to Engine | — | scaffolded |
+| R1 | Client is React/Angular SPA (React → Vite) | Client | REST + WebSocket to Engine | — | application shell, routing, login and registration done; feature pages pending |
 | R2 | Engine is Flask, handles all REST, emits real-time events | Engine | REST, Socket.IO | — | scaffolded |
 | R3 | Relational DB (PostgreSQL/MySQL, not SQLite) via ORM | Database / Engine | SQLAlchemy + Alembic | PostgreSQL | models + initial migration done |
 | R4 | Redis as cache | Engine → Redis | redis-py | Redis | scaffolded (key registry) |
-| R5 | Login with email + password, JWT | Engine `api/auth` | REST | PostgreSQL, Redis | backend done (tested); client UI pending |
-| R6 | 3 failed logins → 15 min lockout (TTL key) | Engine `services/auth_guard` | — | Redis | backend done (tested, including parallel attempts) |
-| R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | backend done (tested): endpoint, blocklist for REST and Socket.IO, socket re-authorisation; client UI pending |
-| R8 | Registration with full profile; default role *reader* | Engine `api/auth` | REST | PostgreSQL `users` | backend done (tested); client UI pending |
+| R5 | Login with email + password, JWT | Engine `api/auth` | REST | PostgreSQL, Redis | done (tested): backend and client session (§3.11) |
+| R6 | 3 failed logins → 15 min lockout (TTL key) | Engine `services/auth_guard` | — | Redis | done (tested, including parallel attempts); the client shows a countdown from `Retry-After` |
+| R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | done (tested): endpoint, blocklist for REST and Socket.IO, socket re-authorisation, client logout |
+| R8 | Registration with full profile; default role *reader* | Engine `api/auth` | REST | PostgreSQL `users` | done (tested): backend and registration page |
 | R9 | Request author role; admin approves/rejects with reason | Engine `api/role_requests` | REST | PostgreSQL `role_requests` | model done, endpoint pending |
 | R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP | — | task done, trigger pending |
 | R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | room membership from DB role done, event pending |
@@ -318,7 +366,7 @@ def get_catch(catch_id): ...
 | R26 | Separate processes for scoring, PDF, e-mail | Worker | RQ over Redis | Redis | worker running; ping job verified |
 | R27 | Dockerise all components | `docker-compose.yml`, Dockerfiles | — | — | done |
 | R28 | Run across multiple machines | Stateless Engine + Redis message queue; configurable hosts via env | — | — | design ready; documented in README |
-| R29 | Client + server validation; hashed passwords | Client + Engine | — | — | scrypt hashing and server validation done for registration and login; other endpoints and client validation pending |
+| R29 | Client + server validation; hashed passwords | Client + Engine | — | — | scrypt hashing and validation on both sides done for registration and login; other forms and endpoints pending |
 | R30 | Config in env vars; CORS limited to client URL | Engine `config.py` | — | `.env` | done; per-environment validation (`APP_ENV`, D16) |
 | R31 | Use a virtual environment | Engine | — | — | documented in README |
 | R32 | Optional cloud deployment (Render/Neon/Redis/Cloudinary) | Client on Vercel; Engine + worker container, `render.yaml` | — | — | deployed: client on Vercel, Engine/worker on Render Free with Neon and Render Key Value, auto-deploy after CI checks ([deployment-render.md](deployment-render.md), D18); health, database, migrations, Key Value, worker registration, CORS and Socket.IO verified in the cloud; Cloudinary uploads, Brevo delivery and job execution configured (D19), verified during KT1 |
@@ -347,11 +395,17 @@ def get_catch(catch_id): ...
 | D18 | Demonstration deployment runs Engine and worker as two supervised processes in one Render Free container (`engine/deploy/render-start.sh`), migrating first; bounded Redis pools (`REDIS_MAX_CONNECTIONS`); Redis in the cloud is a Render Key Value Free instance (Valkey 8.1) reached only over Render's private network, managed outside the Blueprint, with Redis Cloud kept temporarily as a fallback | Render Free has no background workers or pre-deploy step and allows 512 MB; Key Value Free allows 50 connections (the pools were sized for Redis Cloud's 30) and keeps Redis traffic off the public internet. Compose and CI keep Redis 7 and separate services ([deployment-render.md](deployment-render.md)) |
 | D19 | Pluggable providers selected by environment: `STORAGE_BACKEND` = local/cloudinary (`services/storage.py`), `EMAIL_BACKEND` = smtp/brevo (`tasks/email.py`); both call the providers' HTTPS REST APIs with `requests`; the worker runs RQ's scheduler so `Retry(interval=...)` works | Local defaults keep Compose and the existing deployment unchanged; no new SDK dependencies; Brevo's HTTPS API works where SMTP is unavailable; permanent e-mail errors cancel retries ([deployment-render.md](deployment-render.md)) |
 | D20 | Backend tests run on a disposable PostgreSQL database (`docker-compose.test.yml` locally, a service container in the Backend CI job) selected only by `TEST_DATABASE_URL`; SQLite is rejected in every environment | The specification forbids SQLite; enums, CHECK constraints, cascades and the migration lock are now tested where they run. Destructive fixtures verify a local `*_test` database first (`engine/tests/database.py`) |
+| D21 | Client routing with React Router (`react-router` 7) and hash URLs (`/#/login`); *proposed, for team approval* | Links and reloads work on every host without server configuration. Path URLs (`/login`) would need an SPA rewrite on Vercel, i.e. a deployment change; with it, replace `HashRouter` by `BrowserRouter` in `client/src/App.jsx` |
 
 ## 7. Repository layout
 
 ```
 client/            React + Vite SPA, Dockerfile (build → nginx), nginx template
+  src/
+    api/           REST and Socket.IO clients, error texts
+    auth/          session (AuthContext), route guards, registration/login validation
+    components/    layout, form helpers, session states
+    pages/         one component per route
 engine/            Flask Engine + RQ worker (same image)
   app/
     api/           REST blueprints (one module per resource)
@@ -377,7 +431,7 @@ render.yaml        Render Blueprint (demonstration deployment)
 
 ## 8. Pending work (after bootstrap)
 
-Everything marked *pending* in §5, in a suggested order: auth UI (R5–R8; backend done) → locations/ratings/
-favourites/comments (R14–R16, R22) → catches + follow notifications (R17, R21) → role requests
-+ admin (R9–R12) → forecast endpoint + UI (R18–R20) → author profile + caches (R23, R25) →
+Everything marked *pending* in §5, in a suggested order: locations/ratings/favourites/
+comments (R14–R16, R22) → catches + follow notifications (R17, R21) → role requests + admin
+(R9–R12) → forecast endpoint + UI (R18–R20) → author profile + caches (R23, R25) →
 PDF reports (R24) → validation polish and seed data for the defense.

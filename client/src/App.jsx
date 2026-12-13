@@ -1,76 +1,36 @@
-import { useEffect, useState } from 'react'
-import { api } from './api/http.js'
-import { socket } from './api/socket.js'
+import { HashRouter, Route, Routes } from 'react-router'
+import { AuthProvider } from './auth/AuthContext.jsx'
+import { GuestOnly, RequireAuth } from './auth/guards.jsx'
+import { AppLayout } from './components/AppLayout.jsx'
+import { diagnosticsEnabled } from './diagnostics.js'
+import { AccountPage } from './pages/AccountPage.jsx'
+import { DiagnosticsPage } from './pages/DiagnosticsPage.jsx'
+import { HomePage } from './pages/HomePage.jsx'
+import { LoginPage } from './pages/LoginPage.jsx'
+import { NotFoundPage } from './pages/NotFoundPage.jsx'
+import { RegisterPage } from './pages/RegisterPage.jsx'
 
-// Bootstrap page: shows Engine health and demonstrates the
-// Client -> Engine (REST) -> Redis queue -> Worker -> Engine (Socket.IO) -> Client round trip.
+// Hash URLs (/#/login) survive a reload on every host. Path URLs would need a rewrite rule on
+// Vercel, which does not exist yet (docs/architecture.md D21).
 export default function App() {
-  const [health, setHealth] = useState(null)
-  const [sid, setSid] = useState(null)
-  const [events, setEvents] = useState([])
-
-  useEffect(() => {
-    // A degraded Engine answers 503 with its full report; show it instead of an error.
-    api('/health', { acceptStatuses: [503] })
-      .then(setHealth)
-      .catch((e) => setHealth({ status: 'unreachable', error: e.message }))
-
-    const log = (name) => (payload) =>
-      setEvents((prev) =>
-        [{ name, payload, at: new Date().toLocaleTimeString() }, ...prev].slice(0, 20),
-      )
-    const onHello = (payload) => {
-      setSid(payload.sid)
-      log('system:hello')(payload)
-    }
-    const onPong = log('system:pong')
-    socket.on('system:hello', onHello)
-    socket.on('system:pong', onPong)
-    socket.connect()
-    return () => {
-      socket.off('system:hello', onHello)
-      socket.off('system:pong', onPong)
-      socket.disconnect()
-    }
-  }, [])
-
-  const ping = async () => {
-    const res = await api('/system/ping', { method: 'POST', body: { sid } })
-    setEvents((prev) => [
-      { name: 'POST /api/system/ping', payload: res, at: new Date().toLocaleTimeString() },
-      ...prev,
-    ])
-  }
-
   return (
-    <main
-      style={{
-        fontFamily: 'system-ui, sans-serif',
-        maxWidth: 760,
-        margin: '2rem auto',
-        padding: '0 1rem',
-      }}
-    >
-      <h1>DRS Fishing Platform</h1>
-      <p>
-        Architecture bootstrap. Feature pages are pending — see <code>docs/architecture.md</code>.
-      </p>
-
-      <h2>Engine health</h2>
-      <pre data-testid="health">{health ? JSON.stringify(health, null, 2) : 'loading…'}</pre>
-
-      <h2>Worker round trip</h2>
-      <p>Socket: {sid ? <code>connected ({sid})</code> : 'connecting…'}</p>
-      <button onClick={ping} disabled={!sid}>
-        Ping worker
-      </button>
-      <ul>
-        {events.map((e, i) => (
-          <li key={i}>
-            <code>{e.at}</code> <strong>{e.name}</strong> <code>{JSON.stringify(e.payload)}</code>
-          </li>
-        ))}
-      </ul>
-    </main>
+    <HashRouter>
+      <AuthProvider>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route index element={<HomePage />} />
+            <Route element={<GuestOnly />}>
+              <Route path="login" element={<LoginPage />} />
+              <Route path="register" element={<RegisterPage />} />
+            </Route>
+            <Route element={<RequireAuth />}>
+              <Route path="account" element={<AccountPage />} />
+            </Route>
+            {diagnosticsEnabled() && <Route path="diagnostics" element={<DiagnosticsPage />} />}
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </AuthProvider>
+    </HashRouter>
   )
 }

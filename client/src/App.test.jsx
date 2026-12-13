@@ -5,22 +5,28 @@ import App from './App.jsx'
 import { api } from './api/http.js'
 import { socket } from './api/socket.js'
 
-vi.mock('./api/http.js', () => ({ api: vi.fn() }))
+vi.mock('./api/http.js', async (importOriginal) => ({ ...(await importOriginal()), api: vi.fn() }))
 
 // Minimal stand-in for the shared Socket.IO client: records handlers so tests can push events.
+// Both the session (AuthProvider) and the diagnostics page listen to system:hello.
 vi.mock('./api/socket.js', () => {
-  const handlers = new Map()
+  const handlers = new Set()
   return {
+    reconnectSocket: vi.fn(),
+    retrySocket: vi.fn(),
+    closeSocket: () => socket.disconnect(),
     socket: {
       handlers,
-      on: vi.fn((event, fn) => handlers.set(event, fn)),
-      off: vi.fn((event, fn) => {
-        if (handlers.get(event) === fn) handlers.delete(event)
-      }),
+      on: vi.fn((event, fn) => handlers.add({ event, fn })),
+      off: vi.fn((event, fn) =>
+        handlers.forEach((entry) => {
+          if (entry.event === event && entry.fn === fn) handlers.delete(entry)
+        }),
+      ),
       connect: vi.fn(),
       disconnect: vi.fn(),
       serverEmit(event, payload) {
-        handlers.get(event)?.(payload)
+        handlers.forEach((entry) => entry.event === event && entry.fn(payload))
       },
     },
   }
@@ -38,10 +44,11 @@ function mockEngine({ health = healthy, ping = { job_id: 'job-1', nonce: 'n1' } 
   })
 }
 
-describe('App (bootstrap page)', () => {
+describe('App (diagnostics page)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     socket.handlers.clear()
+    window.location.hash = '#/diagnostics'
   })
 
   it('shows the Engine health report', async () => {
