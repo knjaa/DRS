@@ -12,14 +12,22 @@ worker in one service. The Engine uses Neon PostgreSQL and private Render Key Va
    and Docker Integration jobs for that commit.
 2. In Render, open the Engine service's Events and deployment details. Confirm
    a successful live deployment for that SHA. Check that it is still the tip
-   of main and no newer push or deploy is pending. In Vercel, open
+   of main and no newer push or deploy is pending. Record whether Render started
+   the deployment automatically or manually. A manual success leaves auto-deploy
+   unverified. In Vercel, open
    Deployments, filter to Production and check the Git source SHA, Ready state
    and assignment to `drs-client-mu.vercel.app`. A preview URL is insufficient.
-3. After the workflow is merged, choose **Actions → Production smoke → Run workflow**.
+3. Before dispatch, inspect the production GET response for `/version.json`.
+   Record only Cache-Control, Age and X-Vercel-Cache, including missing headers.
+   Check the SHA there and at `/api/health` against the same main SHA. If the
+   header policy is missing or freshness is uncertain, investigate before dispatch.
+4. After the workflow is merged, choose **Actions → Production smoke → Run workflow**.
    Coordinate a quiet merge window and recheck the main tip immediately before
    submitting. If the tip changed, wait for that deployment and start again.
    Select main and enter the confirmed full SHA as `expected_sha`. Read the step summary
-   and JSON log. Both FAIL and BLOCKED produce an unsuccessful Actions run.
+   and JSON log. Require all 20 mandatory checks to pass, overall PASS and exit 0.
+   The separate worker execution row stays NOT VERIFIED for KT1.
+   Both FAIL and BLOCKED produce an unsuccessful Actions run.
    The workflow never rolls back, redeploys, restarts, migrates or changes data.
 
 For a workstation with PowerShell 7.5+ and Git, run from the repository root.
@@ -59,8 +67,9 @@ temporary module asset failures and integer worker counts below one. Backoff dou
 to the cap. A longer Retry-After
 (date or seconds) takes precedence if it fits. No sleep starts if it would consume
 the remaining budget. CORS and sockets run once. A transient final read failure
-allows one more paired round within the retry and time limits, unless a different
-revision was observed. There is no
+or unconfirmed cache freshness allows at most one more paired round. Both URLs
+get new nonces. MaxAttempts, Retry-After and the remaining overall budget still
+apply. A confirmed change or supersession stops retries immediately. There is no
 periodic keep-alive. A deadline can prevent later checks from running. Zero
 attempts and an explicit status then appear in the report.
 
@@ -114,8 +123,10 @@ no-op job receipt tied to a deployment. Keep D15 diagnostics off in production.
 
 **Revision agreement.** Each polling round uses fresh query nonces and
 no-cache/no-store request headers. Explicit stale signals fail freshness checks.
-For static version metadata a CDN HIT is acceptable with zero or absent Age.
-Positive Age requires an unexpired s-maxage or max-age. Engine metadata requires
+For static metadata a CDN HIT needs a valid Age. Positive Age requires an
+unexpired s-maxage or max-age, in that order. A HIT with max-age=0 and no
+shared lifetime is unconfirmed even at Age zero. A matching SHA cannot override
+stale evidence. Engine metadata requires
 no-store, no positive Age and no cache HIT. HTML fallbacks, duplicate JSON keys
 and unexpected fields in the static manifest cannot confirm a SHA. Both services must
 match in the same initial round. Check the Engine SHA again on the readiness
@@ -158,6 +169,11 @@ events or production diagnostics are invoked.
 | 1 | FAIL | A mandatory check failed, including a verified supersession, changed revision or operational timeout. Takes precedence |
 | 2 | BLOCKED | No mandatory failure but required revision evidence is missing or inconclusive |
 
+The manual verification step uses `pwsh -File` to preserve exit 2. The default
+Actions PowerShell wrapper uses `-Command`, which can map a script's nonzero exit
+to 1. Both 1 and 2 fail the Actions step. Check the JSON and summary for the
+distinction between FAIL and BLOCKED.
+
 The deferred worker row never changes the code. Invalid arguments or a rejected
 workflow input fail before polling. Example excerpts from a run on older services:
 
@@ -170,7 +186,16 @@ BLOCKED in 6432 ms (exit 2)
 
 - Missing SHA: check provider Git integration, framework preset, system variable
   exposure and whether the deployed revision includes the metadata producers.
-  For cached responses inspect CDN cache settings with the infrastructure owner.
+- Cache evidence: a detail such as `cached response, CDN HIT Age=1016 >= max-age=0`
+  means the response could not establish freshness. Only recognized cache labels,
+  numeric Age, lifetime and warning codes appear in diagnostics. Never paste raw
+  headers. Vercel [caches static files](https://vercel.com/docs/caching/cdn-cache)
+  for the deployment lifetime. Distinct query strings may still hit that cache.
+  The project root is documented as `client/`. Its `vercel.json` requests
+  `Cache-Control: no-store` only for `/version.json`. This leaves other asset
+  policies unchanged. Confirm the root in Vercel and check the actual response
+  after deployment. A no-store header alone cannot override a HIT or positive Age.
+  If both reads remain blocked, escalate to the owner before changing delivery.
 - Degraded dependency or zero workers: review Render startup, migration and
   supervisor logs with the owner. Verify Neon and Key Value availability there.
   Never connect to private production stores from this test.

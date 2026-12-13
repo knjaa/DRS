@@ -205,6 +205,51 @@ Test-Case 'stale CDN' {
     $r.Headers.Age = '2'
     (Get-RevisionState $r) -eq 'cached response'
 }
+Test-Case 'HIT without age cannot establish freshness' {
+    $r = New-Version $main
+    $r.Headers = @{'X-Vercel-Cache'='HIT'; 'Cache-Control'='max-age=60'}
+    (Get-RevisionState $r) -eq 'cached response'
+}
+Test-Case 'no-store manifest from a fresh edge miss' {
+    $r = New-Version $main
+    $r.Headers['X-Vercel-Cache'] = 'MISS'
+    (Get-RevisionState $r) -eq 'matched'
+}
+Test-Case 'no-store does not override a cache hit even at age zero' {
+    $r = New-Version $main
+    $r.Headers['X-Vercel-Cache'] = 'HIT'
+    $r.Headers.Age = '0'
+    (Get-RevisionState $r) -eq 'cached response'
+}
+Test-Case 'no-store cannot establish freshness with positive age' {
+    $r = New-Version $main
+    $r.Headers.Age = '1016'
+    $why = $null
+    (Get-RevisionState $r -CacheDetail ([ref]$why)) -eq 'cached response' -and
+        $why -eq 'CDN Age=1016 requires revalidation'
+}
+Test-Case 'fresh HIT with remaining shared lifetime' {
+    $r = New-Version $main
+    $r.Headers = @{'X-Vercel-Cache'='HIT'; Age='7'; 'Cache-Control'='max-age=0, s-maxage=8'}
+    (Get-RevisionState $r) -eq 'matched'
+}
+Test-Case 'shared lifetime boundary overrides longer browser lifetime' {
+    $r = New-Version $main
+    $r.Headers = @{Age='8'; 'Cache-Control'='max-age=60, s-maxage=8'}
+    (Get-RevisionState $r) -eq 'cached response'
+}
+Test-Case 'stale warning excludes arbitrary warning text' {
+    $r = New-Version $main
+    $r.Headers.Warning = '110 private-sentinel "stale"'
+    $why = $null
+    (Get-RevisionState $r -CacheDetail ([ref]$why)) -eq 'cached response' -and $why -eq 'Warning 110'
+}
+Test-Case 'invalid age never echoed' {
+    $r = New-Version $main
+    $r.Headers.Age = 'private-sentinel'
+    $why = $null
+    (Get-RevisionState $r -CacheDetail ([ref]$why)) -eq 'cached response' -and $why -eq 'invalid Age'
+}
 
 function Get-Elapsed { $sim.time }
 function Start-Sleep($Milliseconds) { $sim.time += $Milliseconds }
@@ -229,6 +274,15 @@ function Invoke-Fixture($versions, $cold=0, $workers=1, $during=$main) {
             if (!$sim.urls.Add($url)) { throw 'reused cache key' }
             $revision = $sim.versions.Dequeue()
             if ($revision -eq 'unavailable') { return New-Response 'busy' text/html 503 }
+            if ($revision -in 'cached','stale','no-lifetime') {
+                $r = New-Version $ExpectedSha
+                $r.Headers = @{'X-Vercel-Cache'='HIT'; Age='1016'; 'X-Private'='private-sentinel'}
+                if ($revision -eq 'cached') {
+                    $r.Headers['Cache-Control'] = 'public, max-age=0, must-revalidate'
+                }
+                if ($revision -eq 'stale') { $r.Headers['X-Vercel-Cache'] = 'STALE' }
+                return $r
+            }
             return New-Version $revision
         }
         if ($url -eq $front) { return New-Response $html text/html }
@@ -296,6 +350,50 @@ Test-Case 'transient final read recovery' {
 }
 Test-Case 'final retry checks both revisions again' {
     (Invoke-Fixture @($main,$main,'unavailable',$main,$main,$older)).exitCode -eq 1
+}
+Test-Case 'matching start and cached final manifest recover on paired retry' {
+    $r = Invoke-Fixture @($main,$main,'cached',$main,$main,$main)
+    $end = @($r.checks | Where-Object check -like 'revision.*.end')
+    (Test-SmokeReport $r) -and $r.exitCode -eq 0 -and $r.elapsedMs -eq 3000 -and
+        $end[0].attempts -eq 2 -and $end[1].attempts -eq 2
+}
+foreach ($case in 'cached','stale','no-lifetime') {
+    Test-Case "persistent $case caps final rounds and explains BLOCKED" {
+        $MaxAttempts = 10
+        $r = Invoke-Fixture @($main,$main,$case,$main,$case,$main,$main,$main)
+        $end = $r.checks | Where-Object check -eq revision.vercel.end
+        $reason = switch ($case) {
+            'cached' { 'CDN HIT Age=1016 >= max-age=0' }
+            'stale' { 'CDN STALE' }
+            'no-lifetime' { 'CDN HIT Age=1016 missing lifetime' }
+        }
+        (Test-SmokeReport $r) -and $r.exitCode -eq 2 -and $end.status -eq 'BLOCKED' -and
+            $end.attempts -eq 2 -and $end.detail -eq "cached response, $reason" -and
+            ($r | ConvertTo-Json -Depth 5) -notmatch 'private-sentinel'
+    }
+}
+Test-Case 'cached result cannot mask change on other service' {
+    $r = Invoke-Fixture @($main,$main,'cached',$older,$main,$main)
+    $r.exitCode -eq 1 -and $r.elapsedMs -eq 0
+}
+Test-Case 'manifest changed during cache retry' {
+    (Invoke-Fixture @($main,$main,'cached',$main,$unknown,$main)).exitCode -eq 1
+}
+Test-Case 'superseded during cache retry' {
+    $ExpectedSha = $older
+    $r = Invoke-Fixture @($older,$older,'cached',$older,$main,$older) -during $older
+    $end = $r.checks | Where-Object check -eq revision.vercel.end
+    $r.exitCode -eq 1 -and $end.detail -eq 'superseded' -and $end.attempts -eq 2
+}
+Test-Case 'final cache retry respects attempt cap' {
+    $MaxAttempts = 1
+    $r = Invoke-Fixture @($main,$main,'cached',$main,$main,$main)
+    $r.exitCode -eq 2 -and $r.elapsedMs -eq 0
+}
+Test-Case 'final cache retry respects remaining deadline' {
+    $TotalSeconds = 3
+    $r = Invoke-Fixture @($main,$main,'cached',$main,$main,$main)
+    $r.exitCode -eq 2 -and $r.elapsedMs -eq 0
 }
 Test-Case 'cold wake respects Retry-After' {
     $r = Invoke-Fixture $all 1
