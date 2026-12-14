@@ -10,8 +10,15 @@ from rq import Queue, Retry, SimpleWorker
 from rq.job import JobStatus
 from rq.registry import FailedJobRegistry, ScheduledJobRegistry
 
+import worker
+from app.services import jobs
 from app.tasks import email
-from app.tasks.email import PermanentEmailError, RetryableEmailError, send_email
+from app.tasks.email import (
+    PermanentEmailError,
+    RetryableEmailError,
+    UncertainEmailError,
+    send_email,
+)
 
 API_KEY = "xkeysib-test-0123456789abcdef0123456789abcdef"
 BREVO = {
@@ -39,8 +46,16 @@ def brevo(monkeypatch):
     """Records Brevo requests; the test appends a response or an exception per call."""
     calls, responses = [], []
 
-    def fake_post(url, json=None, headers=None, timeout=None):
-        calls.append({"url": url, "json": json, "headers": headers, "timeout": timeout})
+    def fake_post(url, json=None, headers=None, timeout=None, allow_redirects=True):
+        calls.append(
+            {
+                "url": url,
+                "json": json,
+                "headers": headers,
+                "timeout": timeout,
+                "allow_redirects": allow_redirects,
+            }
+        )
         result = responses.pop(0) if responses else FakeResponse(201, {"messageId": "<m@x>"})
         if isinstance(result, Exception):
             raise result
@@ -90,6 +105,7 @@ def test_brevo_request(brevo_app, brevo, caplog):
     (call,) = calls
     assert call["url"] == "https://api.brevo.com/v3/smtp/email"
     assert call["timeout"] == email.BREVO_TIMEOUT
+    assert call["allow_redirects"] is False
     assert call["headers"]["api-key"] == API_KEY
     assert call["json"] == {
         "sender": {"email": "noreply@drs-demo.test", "name": "DRS demo"},
@@ -183,3 +199,138 @@ def test_rq_does_not_retry_permanent_failures(brevo_app, brevo, rq_queue):
     assert job.id in FailedJobRegistry(queue=rq_queue)
     assert job.id not in ScheduledJobRegistry(queue=rq_queue)
     assert len(brevo[0]) == 1
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_redirect_is_rejected(brevo_app, brevo, status):
+    brevo[1].append(FakeResponse(status))
+    with brevo_app.app_context(), pytest.raises(PermanentEmailError, match=f"HTTP {status}"):
+        send_email(TO, SUBJECT, BODY)
+    assert len(brevo[0]) == 1
+    assert brevo[0][0]["allow_redirects"] is False
+
+
+@pytest.mark.parametrize(
+    ("status", "payload"),
+    [
+        (200, {"messageId": "<m@x>"}),
+        (204, None),
+        (201, None),
+        (201, []),
+        (201, {"messageIds": ["<m@x>"]}),
+        (201, {"messageId": 123}),
+        (201, {"messageId": ""}),
+        (201, {"messageId": " "}),
+        (201, {"messageId": "broken\nid"}),
+    ],
+)
+def test_ambiguous_response(brevo_app, brevo, status, payload):
+    brevo[1].append(FakeResponse(status, payload))
+    with brevo_app.app_context(), pytest.raises(UncertainEmailError, match="unconfirmed"):
+        send_email(TO, SUBJECT, BODY)
+
+
+@pytest.fixture
+def email_worker(monkeypatch, rq_queue):
+    # Use the real worker configuration and RQ handlers in process with the fake Redis.
+    monkeypatch.setattr(jobs, "get_queue", lambda: rq_queue)
+    monkeypatch.setattr(worker, "Worker", SimpleWorker)
+    instance = worker.build_worker(rq_queue.connection)
+    try:
+        yield instance
+    finally:
+        instance.log.removeFilter(worker._redact_email_arguments)
+
+
+@pytest.mark.parametrize(
+    ("response", "expected", "marker"),
+    [
+        (FakeResponse(201, {"messageId": "<private@x>"}), JobStatus.FINISHED, "Job OK"),
+        (FakeResponse(201, {"messageId": None}), JobStatus.FAILED, "UncertainEmailError"),
+        (
+            FakeResponse(401, {"code": API_KEY, "message": BODY}),
+            JobStatus.FAILED,
+            "authentication failed",
+        ),
+        (FakeResponse(429, {"code": [TO, SUBJECT]}), JobStatus.SCHEDULED, "rate limited"),
+        (requests.ConnectionError(API_KEY), JobStatus.SCHEDULED, "Brevo request failed"),
+    ],
+)
+def test_worker_email_privacy_and_policy(
+    brevo_app, brevo, email_worker, rq_queue, caplog, response, expected, marker
+):
+    brevo[1].append(response)
+    caplog.set_level(logging.INFO)
+    with brevo_app.app_context():
+        job = jobs.enqueue_email(TO, SUBJECT, BODY)
+        assert job.description == "Email notification"
+        assert job.args == (TO, SUBJECT, BODY)
+        assert job.timeout == 60
+        assert (job.ttl, job.result_ttl, job.failure_ttl) == (900, 300, 900)
+        assert 0 < rq_queue.connection.ttl(job.key) <= 900
+        assert job.retries_left == 3
+        assert job.retry_intervals == [10, 30, 60]
+        email_worker.work(burst=True)
+    job.refresh()
+    assert len(brevo[0]) == 1
+    assert job.get_status() == expected
+    if expected == JobStatus.SCHEDULED:
+        assert job.retries_left == 2
+        assert job.id in ScheduledJobRegistry(queue=rq_queue)
+        assert 0 < rq_queue.connection.ttl(job.key) <= 900
+    else:
+        assert job.id not in ScheduledJobRegistry(queue=rq_queue)
+        ttl = 300 if expected == JobStatus.FINISHED else 900
+        assert 0 < rq_queue.connection.ttl(job.key) <= ttl
+    records = [r for r in caplog.records if r.name == "rq.worker"]
+    assert any(job.id in r.getMessage() for r in records)
+    assert any(marker in r.getMessage() for r in records)
+    if expected != JobStatus.FINISHED:
+        assert any(getattr(r, "func", None) == jobs.EMAIL_TASK for r in records)
+    if expected == JobStatus.FAILED:
+        assert job.id in FailedJobRegistry(queue=rq_queue)
+        assert job.retries_left == 0
+        failure = job.latest_result().exc_string
+        assert marker in failure
+        assert all(secret not in failure for secret in (TO, SUBJECT, BODY, API_KEY))
+    for secret in (TO, SUBJECT, BODY, API_KEY, "<private@x>"):
+        assert secret not in caplog.text
+        assert all(secret not in repr(vars(r)) for r in records)
+
+
+def test_legacy_success_omits_unsafe_description(brevo_app, brevo, email_worker, rq_queue, caplog):
+    caplog.set_level(logging.INFO)
+    with brevo_app.app_context():
+        job = rq_queue.enqueue(jobs.EMAIL_TASK, TO, SUBJECT, BODY)
+        assert TO in job.description
+        email_worker.work(burst=True)
+    assert len(brevo[0]) == 1
+    assert job.get_status(refresh=True) == JobStatus.FINISHED
+    assert job.id in caplog.text
+    for secret in (TO, SUBJECT, BODY):
+        assert secret not in caplog.text
+
+
+def test_e2e_disables_retries(brevo_app, brevo, email_worker, rq_queue):
+    brevo[1].append(FakeResponse(503))
+    with brevo_app.app_context():
+        job = jobs.enqueue_email(TO, SUBJECT, BODY, retries=False)
+        email_worker.work(burst=True)
+    assert job.get_status(refresh=True) == JobStatus.FAILED
+    assert job.id not in ScheduledJobRegistry(queue=rq_queue)
+    assert len(brevo[0]) == 1
+
+
+def test_legacy_smtp_failure_logs(app, email_worker, rq_queue, monkeypatch, caplog):
+    def refused(*args, **kwargs):
+        raise email.smtplib.SMTPRecipientsRefused({TO: (550, BODY)})
+
+    monkeypatch.setattr(email.smtplib, "SMTP", refused)
+    caplog.set_level(logging.INFO)
+    with app.app_context():
+        job = rq_queue.enqueue(jobs.EMAIL_TASK, TO, SUBJECT, BODY)
+        email_worker.work(burst=True)
+    assert job.get_status(refresh=True) == JobStatus.FAILED
+    assert "SMTP send failed" in caplog.text
+    for secret in (TO, SUBJECT, BODY):
+        assert secret not in caplog.text

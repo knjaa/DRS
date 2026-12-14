@@ -24,6 +24,10 @@ USER_SOCKETS_TTL = 24 * 60 * 60
 # Diagnostics: at most this many ping jobs per window, across all clients and replicas.
 SYSTEM_PING_LIMIT = 30
 SYSTEM_PING_WINDOW = 60
+# E-mail jobs contain private text. Restrict queue time and terminal inspection windows.
+EMAIL_QUEUE_TTL = 15 * 60
+EMAIL_RESULT_TTL = 5 * 60
+EMAIL_FAILURE_TTL = 15 * 60
 
 
 class keys:  # noqa: N801  (namespace, used as keys.xxx())
