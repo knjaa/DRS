@@ -357,7 +357,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | done (tested): endpoint, blocklist for REST and Socket.IO, socket re-authorisation, client logout |
 | R8 | Registration with full profile; default role *reader* | Engine `api/auth` | REST | PostgreSQL `users` | done (tested): backend and registration page |
 | R9 | Request author role; admin approves/rejects with reason | Engine `api/role_requests` | REST | PostgreSQL `role_requests` | model done, endpoint pending |
-| R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP or Brevo HTTPS | — | task and enqueue helper tested with mocks, trigger pending |
+| R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP or Brevo HTTPS | — | [local Brevo delivery verified](deployment-render.md#local-brevo-verification), role decision trigger pending |
 | R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | room membership from DB role done, event pending |
 | R12 | Admin lists/deletes users | Engine `api/users` | REST | PostgreSQL | pending |
 | R13 | Edit own profile + profile picture | Engine `api/users` | REST (multipart) | PostgreSQL + uploads | reading the own profile done; editing and picture pending |
@@ -369,7 +369,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R19 | Favourability score 0–100, category, recommendation | Worker `tasks/forecast` + `services/scoring` | RQ | — | initial formula done |
 | R20 | Timeout + circuit breaker; stale cache fallback | Engine `services/circuit_breaker` | — | Redis | done (unit-tested) |
 | R21 | Follow location; real-time notification on new catch | Engine | Socket.IO room `location:<id>` | PostgreSQL `follows` | model done, event pending |
-| R22 | Comment (title, text, optional image) → e-mail to author | Engine + Worker | RQ, SMTP or Brevo HTTPS | PostgreSQL `comments` | model done, trigger pending |
+| R22 | Comment (title, text, optional image) → e-mail to author | Engine + Worker | RQ, SMTP or Brevo HTTPS | PostgreSQL `comments` | model done, [local Brevo delivery verified](deployment-render.md#local-brevo-verification), comment trigger pending |
 | R23 | Author profile page with stats | Engine `api/users` | REST | PostgreSQL (+ cache) | pending |
 | R24 | Admin totals + PDF report (top 5 authors, top species, total catches) | Engine + Worker `tasks/reports` | REST + RQ + Socket.IO | PostgreSQL, `reports` volume | pending |
 | R25 | Redis caches weather, popular locations, top authors with TTL + invalidation | Engine `services/cache` | — | Redis | key/TTL registry done |
@@ -379,7 +379,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R29 | Client + server validation; hashed passwords | Client + Engine | — | — | scrypt hashing and validation on both sides done for registration and login; other forms and endpoints pending |
 | R30 | Config in env vars; CORS limited to client URL | Engine `config.py` | — | `.env` | done; per-environment validation (`APP_ENV`, D16) |
 | R31 | Use a virtual environment | Engine | — | — | documented in README |
-| R32 | Optional cloud deployment (Render/Neon/Redis/Cloudinary) | Client on Vercel, Engine and worker on Render Free, Neon and Key Value | — | — | [Automatic deployment](deployment-render.md#verification-status) and [manual revision-aware smoke](cloud-smoke.md) verified for one main revision. Automatic smoke deferred. Cloudinary, Brevo and production job execution unverified |
+| R32 | Optional cloud deployment (Render/Neon/Redis/Cloudinary) | Client on Vercel, Engine and worker on Render Free, Neon and Key Value | — | — | [Automatic deployment](deployment-render.md#verification-status) and [manual revision-aware smoke](cloud-smoke.md) verified for one main revision. Automatic smoke deferred. Cloudinary and production job execution unverified. Production Brevo delivery **NOT VERIFIED** |
 
 ## 6. Decisions (where the spec leaves a choice open)
 

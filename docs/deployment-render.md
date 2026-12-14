@@ -35,7 +35,8 @@ This record applies to that deployment only. Check each new revision independent
 The run verified Vercel and Render revision agreement, frontend HTML, JavaScript and build
 metadata, Engine health, Neon connectivity, migrations, Key Value, RQ worker registration,
 CORS and Socket.IO. **Production RQ job execution remains NOT VERIFIED.** Cloudinary uploads
-and deletion and Brevo delivery also await end-to-end verification.
+and deletion remain unverified. **Production Brevo delivery remains NOT VERIFIED** pending
+an authorized business flow. The [local test](#local-brevo-verification) used a separate worker.
 
 Vercel and Render deploy automatically. A team member starts
 [Production smoke](cloud-smoke.md#run-after-deployment) manually after both services are ready.
@@ -186,8 +187,17 @@ upload API uses SHA-1 signatures by default; keep that account setting.
 
 ### Email jobs
 
-After the business transaction commits, call `app.services.jobs.enqueue_email(to, subject, body)`
-from the Flask application context. It returns an RQ job on `default`. Record the job ID only.
+In the Engine's Flask application context, enqueue once after the business transaction
+commits successfully. Skip this step on rollback. Leave delivery to the worker.
+
+```python
+from app.services.jobs import enqueue_email
+
+# After the business transaction has committed successfully
+job = enqueue_email(to, subject, body)
+```
+
+The helper returns an RQ job on `default`. Record only `job.id` for correlation.
 Handle enqueue errors separately from delivery errors. Do not repeat the business write.
 Role decisions and comments still need their business triggers.
 
@@ -220,6 +230,25 @@ RQ 2.6 removes the queue expiry at execution. The task restores it before sendin
 the payload also expires if a delayed retry waits for a sleeping worker. Each attempt
 renews this window. Terminal states use their own retention limits. A missing job alone
 cannot establish whether a message was sent.
+
+### Local Brevo verification
+
+On 2026-12-14, an isolated local PostgreSQL and Redis setup exercised
+`enqueue_email(to, subject, body, retries=False)` and a real RQ worker created by
+`build_worker()`. The first attempt failed. Its root cause is unknown because no HTTP
+status or failure category was retained. The second attempt used a new reference.
+
+| Second attempt | Verified result |
+|---|---|
+| Commit | `f141215c457a631fbb39db9c52975c124d9198d5` |
+| Reference | `DRS-1797287284911-f141215` |
+| RQ job | `50d46113-e863-427b-b527-f219e1d8408f` |
+| API acceptance | HTTP 201 |
+| Worker | `finished`, queue depth 0, no scheduled retry |
+| Delivery | The operator manually confirmed both the Brevo `Delivered` event and mailbox receipt. |
+
+This verifies one local delivery. Production delivery remains **NOT VERIFIED** until an
+authorized business flow exercises the production worker and delivery is confirmed.
 
 ## Resource budget
 
