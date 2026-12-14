@@ -184,17 +184,42 @@ at most `MAX_IMAGE_BYTES`. Each upload gets a new random public id `drs/<32 hex>
 `secure_url` are returned. Deletion accepts only identifiers of that form. Cloudinary's
 upload API uses SHA-1 signatures by default; keep that account setting.
 
-**E-mail.** `send_email(to, subject, body)` still runs in the RQ worker; with `brevo` it calls
-`POST https://api.brevo.com/v3/smtp/email` (5 s connect, 15 s read timeout). Timeouts,
-connection errors, HTTP 408/429 and 5xx are retryable (the job's `Retry` policy applies); other
-4xx responses (invalid key, unverified sender, bad recipient, no credits) fail the job at once
-without retries. The API key is read by the worker from its environment; job payloads in Redis
-contain only the recipient, subject and body. Logs and job errors contain the HTTP status and
-Brevo's error code, never the key, headers, subject or body.
+### Email jobs
 
-**Duplicate delivery.** Brevo has no idempotency key. If Brevo accepts a message but the
-response is lost (read timeout, connection reset, the instance stopping mid-job), the retry
-sends it a second time. Write notifications so that an occasional duplicate is harmless.
+After the business transaction commits, call `app.services.jobs.enqueue_email(to, subject, body)`
+from the Flask application context. It returns an RQ job on `default`. Record the job ID only.
+Handle enqueue errors separately from delivery errors. Do not repeat the business write.
+Role decisions and comments still need their business triggers.
+
+The worker reads credentials from its environment and runs `send_email(to, subject, body)`.
+With `brevo` it uses the [transactional API](https://developers.brevo.com/reference/send-transac-email)
+over HTTPS with redirects disabled, a 5 s connect timeout and a 15 s read timeout. For a single
+recipient we require HTTP 201 and a nonempty printable `messageId` without whitespace.
+This confirms acceptance only. Check Brevo's delivery event and the recipient's mailbox separately.
+Any other 2xx outcome is uncertain. RQ records a failure and cancels retries. Check transactional
+logs before considering a resend. Redirects and permanent failures also stop retries.
+
+Transport failures, HTTP 408, 429 and 5xx allow three retries after 10, 30 and 60 seconds
+via the worker scheduler. For an approved single attempt use `enqueue_email(to, subject, body,
+retries=False)`. A lost response can lead to duplicate delivery. Brevo documents a 30-minute
+[batch idempotency window](https://developers.brevo.com/docs/heterogenous-versions-batch-emails).
+This single-message sender does not use it or guarantee exactly-once delivery.
+
+The helper uses a constant job description. The worker suppresses descriptions, including those
+of older jobs, and removes email arguments from structured RQ failure logs. Brevo errors use
+local categories and HTTP status codes. Keep raw job data and provider responses private.
+
+| Limit | Rationale |
+|---|---|
+| Queue TTL 15 min | Allow a short worker interruption while expiring stale notifications. |
+| Execution timeout 60 s per attempt | Leave margin for connection and response handling while bounding worker occupancy. |
+| Success retention 5 min | Allow a brief status check and release the message payload quickly. |
+| Failure retention 15 min | Allow short troubleshooting without the default year of failed-job retention. |
+
+RQ 2.6 removes the queue expiry at execution. The task restores it before sending so that
+the payload also expires if a delayed retry waits for a sleeping worker. Each attempt
+renews this window. Terminal states use their own retention limits. A missing job alone
+cannot establish whether a message was sent.
 
 ## Resource budget
 
@@ -265,8 +290,9 @@ Remove it (and its credentials) once the Key Value setup has run through KT1 wit
   worker sleeps with it, so queued jobs wait until the next request wakes the service.
 - **Ephemeral disk.** `/data/uploads` and `/data/reports` are lost on every restart or deploy;
   `STORAGE_BACKEND=cloudinary` keeps images. PDF reports stay local for now.
-- **E-mail payloads in Redis.** Queued e-mail jobs (recipient, subject, body) sit in Key Value
-  until the worker runs them. Acceptable only for synthetic data.
+- **E-mail payloads in Redis.** RQ stores the recipient, subject and body during queueing,
+  retries and [terminal retention](#email-jobs). The helper's limits apply to new jobs only.
+  Use synthetic content and an approved recipient for verification.
 - **Neon cold start.** Neon suspends idle compute; the first query after a pause takes longer.
   `pool_pre_ping` replaces stale connections.
 - **Neon pooler.** The Engine uses the pooled endpoint. If errors about prepared statements

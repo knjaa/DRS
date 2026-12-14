@@ -33,7 +33,7 @@ flowchart LR
 
     DB[(Database<br/>PostgreSQL 16)]
     R[(Redis 7<br/>cache · lockout · blocklist ·<br/>circuit breaker · job queue ·<br/>Socket.IO message bus)]
-    M[Mail server<br/>Mailpit in dev / SMTP in prod]
+    M[Mailpit in development / Brevo on Render]
     WX[[Open-Meteo<br/>public weather API]]
 
     C -- "HTTP /api/* (REST, JWT)" --> N
@@ -46,7 +46,7 @@ flowchart LR
     W -- "read-only queries for reports" --> DB
     W -- "publish Socket.IO events" --> R
     R -- "fan-out events" --> E
-    W -- SMTP --> M
+    W -- SMTP or HTTPS --> M
 ```
 
 > The Worker is a *process* inside the Engine tier (the spec's "Upotreba procesa" section), not a
@@ -62,7 +62,7 @@ flowchart LR
 | **Worker** (`engine/worker.py`, `engine/app/tasks`) | RQ (Redis Queue) worker process | Sending e-mails, generating PDF reports, computing the fishing-favourability score, publishing completion events | Serving HTTP |
 | **Database** | PostgreSQL 16 (SQLite is forbidden by the spec) | All persistent data (users, locations, catches, ratings, favourites, follows, comments, role requests, images metadata) | — |
 | **Redis** | Redis 7 | Ephemeral/derived state only: caches with TTL, login-failure counters and lockouts, JWT blocklist, circuit-breaker state, RQ queues, Socket.IO pub/sub | Never the source of truth for business data |
-| **Mail** | Mailpit (dev), any SMTP (prod: Brevo/Mailtrap/Gmail) | Delivering notification e-mails | — |
+| **Mail** | SMTP to Mailpit locally, Brevo HTTPS API on Render when configured | Delivering notification e-mails | — |
 | **Weather API** | Open-Meteo (no key needed) | Forecast data by latitude/longitude | — |
 
 ## 2. State ownership
@@ -121,8 +121,8 @@ establish that a proposed route or event exists.
 1. Reader `POST /api/role-requests` → row in `role_requests` (status `pending`).
 2. Engine emits `role_request:new` to Socket.IO room `admins` → admin dashboard updates live.
 3. Admin `PATCH /api/role-requests/<id>` approve/reject (reason required on reject).
-4. Engine commits the decision, then enqueues `tasks.email.send_email` → worker sends e-mail;
-   the HTTP request returns immediately.
+4. After commit, Engine calls `app.services.jobs.enqueue_email` with the applicant's address,
+   the decision and any rejection reason. The worker sends the message asynchronously.
 
 ### 3.3 New catch notification to followers
 1. User `POST /api/locations/<id>/catches` → row in `catches`.
@@ -145,8 +145,9 @@ establish that a proposed route or event exists.
    is unavailable. The formula lives in `engine/app/services/scoring.py` and is documented there.
 
 ### 3.5 Comment → e-mail to the location author
-Engine stores the comment, then enqueues `tasks.email.send_email` with commenter, location name
-and text. Delivery failures are retried by RQ and never affect the HTTP response.
+After committing the comment, Engine calls `app.services.jobs.enqueue_email` for the location
+author with the commenter, location name and text. The HTTP handler waits for enqueueing only.
+See the [retry and privacy policy](deployment-render.md#email-jobs).
 
 ### 3.6 Admin PDF report
 Admin `POST /api/reports` → Engine enqueues `tasks.reports.generate_report` and returns `202`
@@ -356,7 +357,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | done (tested): endpoint, blocklist for REST and Socket.IO, socket re-authorisation, client logout |
 | R8 | Registration with full profile; default role *reader* | Engine `api/auth` | REST | PostgreSQL `users` | done (tested): backend and registration page |
 | R9 | Request author role; admin approves/rejects with reason | Engine `api/role_requests` | REST | PostgreSQL `role_requests` | model done, endpoint pending |
-| R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP | — | task done, trigger pending |
+| R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP or Brevo HTTPS | — | task and enqueue helper tested with mocks, trigger pending |
 | R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | room membership from DB role done, event pending |
 | R12 | Admin lists/deletes users | Engine `api/users` | REST | PostgreSQL | pending |
 | R13 | Edit own profile + profile picture | Engine `api/users` | REST (multipart) | PostgreSQL + uploads | reading the own profile done; editing and picture pending |
@@ -368,7 +369,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R19 | Favourability score 0–100, category, recommendation | Worker `tasks/forecast` + `services/scoring` | RQ | — | initial formula done |
 | R20 | Timeout + circuit breaker; stale cache fallback | Engine `services/circuit_breaker` | — | Redis | done (unit-tested) |
 | R21 | Follow location; real-time notification on new catch | Engine | Socket.IO room `location:<id>` | PostgreSQL `follows` | model done, event pending |
-| R22 | Comment (title, text, optional image) → e-mail to author | Engine + Worker | RQ, SMTP | PostgreSQL `comments` | model done, pending |
+| R22 | Comment (title, text, optional image) → e-mail to author | Engine + Worker | RQ, SMTP or Brevo HTTPS | PostgreSQL `comments` | model done, trigger pending |
 | R23 | Author profile page with stats | Engine `api/users` | REST | PostgreSQL (+ cache) | pending |
 | R24 | Admin totals + PDF report (top 5 authors, top species, total catches) | Engine + Worker `tasks/reports` | REST + RQ + Socket.IO | PostgreSQL, `reports` volume | pending |
 | R25 | Redis caches weather, popular locations, top authors with TTL + invalidation | Engine `services/cache` | — | Redis | key/TTL registry done |
