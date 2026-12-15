@@ -34,8 +34,9 @@ This record applies to that deployment only. Check each new revision independent
 
 The run verified Vercel and Render revision agreement, frontend HTML, JavaScript and build
 metadata, Engine health, Neon connectivity, migrations, Key Value, RQ worker registration,
-CORS and Socket.IO. **Production RQ job execution remains NOT VERIFIED.** Cloudinary uploads
-and deletion remain unverified. **Production Brevo delivery remains NOT VERIFIED** pending
+CORS and Socket.IO. **Production RQ job execution remains NOT VERIFIED.**
+**Production Cloudinary operations remain NOT VERIFIED** despite the
+[successful local test](#local-cloudinary-verification). **Production Brevo delivery remains NOT VERIFIED** pending
 an authorized business flow. The [local test](#local-brevo-verification) used a separate worker.
 
 Vercel and Render deploy automatically. A team member starts
@@ -157,7 +158,7 @@ Socket.IO go directly to the Engine. The Engine accepts them because the Vercel 
 ## Image storage (Cloudinary) and e-mail (Brevo)
 
 Both integrations are selected by environment variables (D19) and are **configured** on the
-`drs-engine` service. Uploads, deletions and e-mail delivery still require verification
+`drs-engine` service. Production uploads, deletions and e-mail delivery still require verification
 (see [Verification status](#verification-status)). Without the variables the service
 falls back to the local defaults: images on the ephemeral local disk, e-mail over SMTP (no
 working server on Render). Set a backend together with its credentials; selecting a backend
@@ -177,13 +178,79 @@ redeploy.
 | `BREVO_SENDER_EMAIL` | a sender address verified in Brevo | |
 | `BREVO_SENDER_NAME` | optional, default `DRS` | |
 
-**Images.** `app/services/storage.py` uploads with a request signed by the API secret (no
-unsigned upload preset; the secret never leaves the server). The Engine sends only bytes it
-received and validated itself: JPEG, PNG or WebP, declared type matching the file signature,
-at most `MAX_IMAGE_BYTES`. Each upload gets a new random public id `drs/<32 hex>` with
-`overwrite=false` and `allowed_formats=jpg,png,webp`; the stored identifier and `https://`
-`secure_url` are returned. Deletion accepts only identifiers of that form. Cloudinary's
-upload API uses SHA-1 signatures by default; keep that account setting.
+### Image storage
+
+Use `get_storage()` in the Engine. Both backends accept JPEG, PNG and WebP bytes up to
+`MAX_IMAGE_BYTES` (5 MiB by default). The declared MIME type must match the signature.
+Pillow checks the container and decodes every frame. To bound memory and work, the limits
+are 8,192 pixels per side, 64 frames and 12,582,912 canvas pixels across all frames
+(one 4096 × 3072 photo). These are per-image limits. Bound multipart reads and concurrent
+decodes separately when adding endpoints, especially on Render Free.
+
+Cloudinary requests use server-side SHA-1 signatures, HTTPS, no redirects and 5 s connect
+and 30 s read timeouts. Each upload gets a random public ID `drs/<32 hex>` with
+`overwrite=false` and `allowed_formats=jpg,png,webp`. The service accepts only the standard
+versioned delivery URL `https://res.cloudinary.com/<cloud>/image/upload/v<version>/<public_id>.<format>`
+matching the returned image metadata and generated ID. Custom delivery domains are unsupported.
+Deletion requests include `invalidate=true`. Only `ok` and `not found` confirm an outcome.
+
+### Local Cloudinary verification
+
+On 2026-12-15 an isolated local Docker runner used the project's storage service with
+one synthetic 16 × 16 PNG and the real Cloudinary API. The asset's **public ID** was
+`drs/570eab7d126940939df1854c3dc97ab5`. The runner confirmed the following results.
+
+| Step | Evidence |
+|---|---|
+| Image validation | `VALIDATED` |
+| Upload | HTTP 200, `IDENTITY_OK` for the generated public ID and versioned HTTPS URL |
+| Retrieval | HTTP 200, `PIXELS_OK` against the original synthetic pixels |
+| Deletion | HTTP 200, `DESTROY_OK` for that public ID |
+| CDN checks | HTTP 200, then 404, then 404 at the same URL |
+| Result | **PASS**. All 16 offline runner scenarios also passed. |
+
+The first CDN read still returned the image after deletion. The two subsequent reads
+confirmed absence at the tested URL from that client. Other cache locations may differ.
+**Production Cloudinary operations remain NOT VERIFIED.** The run did not exercise Render,
+business endpoints or database cleanup.
+
+### Integrating images
+
+The following writes are [proposed contracts](api/openapi.yaml). Authenticate the caller
+and check current roles and ownership in PostgreSQL before accepting a multipart image.
+Derive owner fields from the authenticated user. Never accept client-supplied storage IDs,
+URLs or destination filenames.
+
+| Record | Proposed access and image policy |
+|---|---|
+| Profile | Readers and authors can replace only their own optional avatar. Require an image for `replaceAvatar`. |
+| Fishing location | Authors must supply an image on creation. Only the owning author may replace it or delete the location. |
+| Catch | Readers and authors may attach an optional image. Only the catch owner may replace it or delete the catch. |
+| Comment | Readers and authors may attach an optional image at creation. The commenter owns the comment. No separate image edit or delete operation is proposed. |
+
+1. In a Flask application context, call `get_storage().upload(data, content_type)` on
+   bounded file bytes. Keep the current image when a PATCH omits the image part.
+   Return the stored URL to the client. Keep the backend, provider account reference
+   and `StoredImage.asset_id` with the owning record. This field holds the Cloudinary
+   **public ID** or the local filename. Current models store only URLs.
+2. Upload the new file before replacing the reference. In a short database transaction,
+   recheck ownership and compare the previous ID to prevent concurrent lost updates.
+   Commit the new reference and a durable cleanup record for the old file together.
+   Before deleting a parent, capture IDs for all cascading rows, including catches
+   and comments on a location. Never delete a referenced asset before commit.
+3. After commit, check that no reference remains and call `storage.delete(asset_id)`
+   on the recorded backend and account. A confirmed rollback or lost update requires
+   compensating cleanup of the new file. Record that work separately from the rolled-back
+   transaction. If the commit outcome is unknown, reconcile database state first.
+4. For `UncertainStorageError`, retain the operation and generated ID for reconciliation.
+   Check provider state and ownership before any further action. Never blindly repeat
+   an upload or deletion. Reconcile interrupted operations and potential orphans after
+   a grace period. Flag unknown ownership, collisions and legacy URL-only records for
+   review. A URL or the `drs/` prefix alone cannot prove ownership.
+
+**Team approval required** for the schema and migration, legacy asset mapping, endpoint
+and removal semantics, durable cleanup processing and orphan retention policy.
+Keep secrets, signed requests, private image data and raw provider responses out of logs.
 
 ### Email jobs
 
