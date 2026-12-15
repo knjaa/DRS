@@ -1,9 +1,11 @@
 import { HashRouter, Route, Routes } from 'react-router'
-import { AuthProvider } from './auth/AuthContext.jsx'
+import { AuthProvider, ROLES } from './auth/AuthContext.jsx'
 import { GuestOnly, RequireAuth } from './auth/guards.jsx'
 import { AppLayout } from './components/AppLayout.jsx'
 import { diagnosticsEnabled } from './diagnostics.js'
 import { AccountPage } from './pages/AccountPage.jsx'
+import { RoleRequestsPage } from './pages/RoleRequestsPage.jsx'
+import { UsersPage } from './pages/UsersPage.jsx'
 import { DiagnosticsPage } from './pages/DiagnosticsPage.jsx'
 import { HomePage } from './pages/HomePage.jsx'
 import { LoginPage } from './pages/LoginPage.jsx'
@@ -25,6 +27,10 @@ export default function App() {
             </Route>
             <Route element={<RequireAuth />}>
               <Route path="account" element={<AccountPage />} />
+            </Route>
+            <Route element={<RequireAuth roles={[ROLES.ADMIN]} />}>
+              <Route path="admin/role-requests" element={<RoleRequestsPage />} />
+              <Route path="admin/users" element={<UsersPage />} />
             </Route>
             {diagnosticsEnabled() && <Route path="diagnostics" element={<DiagnosticsPage />} />}
             <Route path="*" element={<NotFoundPage />} />

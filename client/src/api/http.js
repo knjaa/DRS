@@ -89,6 +89,7 @@ async function readBody(res) {
  *   error payload is meaningful (the health check returns its report with 503).
  * - `auth: false`: do not send the stored token (login, registration).
  * - `expectedStatus`: require a specific success status for confirmed writes.
+ * - `redirect`: pass 'error' for writes that must never be replayed at a redirected URL.
  */
 export async function api(
   path,
@@ -100,6 +101,7 @@ export async function api(
     acceptStatuses = [],
     auth = true,
     expectedStatus,
+    redirect,
   } = {},
 ) {
   const token = auth ? getToken() : null
@@ -109,6 +111,7 @@ export async function api(
   try {
     res = await fetch(`${API_BASE}/api${path}`, {
       method,
+      redirect,
       headers: {
         ...(encoded.contentType ? { 'Content-Type': encoded.contentType } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),

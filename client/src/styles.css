@@ -488,6 +488,52 @@ form .button {
 .profile .facts {
   margin-bottom: 1.5rem;
 }
+.author-request {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.author-request .message,
+.author-request .state {
+  margin: 1rem 0 0;
+}
+.author-request .badge {
+  text-transform: capitalize;
+  margin-bottom: 0.5rem;
+}
+.author-request [aria-disabled='true'] {
+  cursor: wait;
+}
+.request-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.request-heading .field {
+  margin: 0;
+}
+.request-card {
+  border-top: 1px solid var(--line);
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.request-card h2 {
+  font-size: 1.15rem;
+  margin: 0;
+}
+.request-card .badge {
+  text-transform: capitalize;
+}
+.request-card p {
+  margin: 0.5rem 0;
+}
+.request-card .actions {
+  margin-top: 1rem;
+}
 .profile-editor fieldset {
   min-width: 0;
   margin: 1rem 0 0;

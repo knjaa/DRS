@@ -21,6 +21,9 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   onConfirm,
+  confirmDisabled = false,
+  onClose,
+  confirmVariant = 'danger',
   disabled = false,
 }) {
   const dialog = useRef(null)
@@ -39,7 +42,12 @@ export function ConfirmDialog({
       >
         {trigger}
       </Button>
-      <dialog ref={dialog} aria-labelledby={heading} aria-describedby={description}>
+      <dialog
+        ref={dialog}
+        aria-labelledby={heading}
+        aria-describedby={description}
+        onClose={onClose}
+      >
         <h2 id={heading}>{title}</h2>
         <div id={description}>{children}</div>
         <div className="actions">
@@ -47,8 +55,8 @@ export function ConfirmDialog({
             Cancel
           </Button>
           <Button
-            variant="danger"
-            disabled={disabled}
+            variant={confirmVariant}
+            disabled={disabled || confirmDisabled}
             onClick={() => {
               dialog.current.close()
               onConfirm()
