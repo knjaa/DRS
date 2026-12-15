@@ -1,7 +1,8 @@
 import { Link, useLocation, useNavigate } from 'react-router'
 import { describeError } from '../api/errors.js'
 import { api } from '../api/http.js'
-import { GENDERS, today, validateRegistration } from '../auth/validation.js'
+import { PersonalFields } from '../components/PersonalFields.jsx'
+import { validateRegistration } from '../auth/validation.js'
 import { Field } from '../components/Field.jsx'
 import { fieldDetails, useForm } from '../components/useForm.js'
 
@@ -48,31 +49,7 @@ export function RegisterPage() {
     <section className="card card-wide">
       <h1>Create an account</h1>
       <form noValidate onSubmit={form.onSubmit}>
-        <div className="field-grid">
-          <Field label="First name" autoComplete="given-name" {...form.field('first_name')} />
-          <Field label="Last name" autoComplete="family-name" {...form.field('last_name')} />
-          <Field
-            label="Date of birth"
-            type="date"
-            autoComplete="bday"
-            max={today()}
-            {...form.field('date_of_birth')}
-          />
-          <Field label="Gender" autoComplete="sex" {...form.field('gender')}>
-            <option value="">Choose…</option>
-            {GENDERS.map((gender) => (
-              <option key={gender} value={gender}>
-                {gender[0].toUpperCase() + gender.slice(1)}
-              </option>
-            ))}
-          </Field>
-          <Field label="Country" autoComplete="country-name" {...form.field('country')} />
-          <div className="street">
-            <Field label="Street" {...form.field('street')} />
-            <Field label="Number" {...form.field('street_number')} />
-          </div>
-        </div>
-        <Field label="E-mail" type="email" autoComplete="username" {...form.field('email')} />
+        <PersonalFields form={form} />
         <div className="field-grid">
           <Field
             label="Password"

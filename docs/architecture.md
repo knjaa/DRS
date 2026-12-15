@@ -360,7 +360,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP or Brevo HTTPS | — | [local Brevo delivery verified](deployment-render.md#local-brevo-verification), role decision trigger pending |
 | R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | room membership from DB role done, event pending |
 | R12 | Admin lists/deletes users | Engine `api/users` | REST | PostgreSQL | pending |
-| R13 | Edit own profile + profile picture | Engine `api/users` | REST (multipart) | PostgreSQL + uploads | reading the own profile done; editing and picture pending |
+| R13 | Edit own profile + profile picture | Client + Engine `api/users` | REST (JSON and multipart) | PostgreSQL + uploads | Profile reads implemented. Client forms ready for readers and authors. Server writes pending. |
 | R14 | Authors create locations (all listed fields, lat/lon ranges) | Engine `api/locations` | REST | PostgreSQL `locations` | model done, endpoint pending |
 | R15 | Only the author edits/deletes own location | Engine (authorization) | — | — | pending |
 | R16 | Rate 1–5, favourite, comment on locations | Engine | REST | PostgreSQL | models done, endpoints pending |
@@ -442,7 +442,10 @@ render.yaml        Render Blueprint (demonstration deployment)
 
 ## 8. Pending work (after bootstrap)
 
-Profile editing and avatar updates (R13) remain open alongside the feature work below.
+For R13, the client uses the implemented `GET /api/users/me`. The Engine still needs
+the proposed `PATCH /api/users/me` and `PUT /api/users/me/avatar` operations. The client
+requires a matching account response before reporting success. An interrupted request
+may have reached the server, so reload the account before retrying.
 See [verification limits](deployment-render.md#verification-status) for cloud follow-up.
 
 Everything marked *pending* in §5, in a suggested order: locations/ratings/favourites/
