@@ -112,11 +112,128 @@ a {
   white-space: nowrap;
 }
 
-.role {
+.badge {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-weight: 600;
   padding: 0 0.5rem;
   border: 1px solid rgb(255 255 255 / 45%);
   border-radius: 1rem;
   font-size: 0.8rem;
+}
+.badge-neutral {
+  background: var(--shore);
+  color: var(--deep);
+}
+.badge-header {
+  background: #155565;
+  color: white;
+}
+.badge-success {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.badge-error {
+  background: var(--error-bg);
+  color: var(--error);
+}
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -10rem;
+  z-index: 1;
+  padding: 0.75rem;
+  background: white;
+  color: var(--deep);
+}
+.skip:focus {
+  top: 1rem;
+}
+.site-header nav a,
+.site-header button {
+  min-height: 2.75rem;
+  align-content: center;
+}
+.field,
+.street > * {
+  min-width: 0;
+}
+.button-danger {
+  background: var(--error);
+  border-color: var(--error);
+}
+.button-danger:hover:not(:disabled) {
+  background: #811b16;
+}
+dialog {
+  width: min(28rem, 92vw);
+  padding: 1.5rem;
+  border: none;
+  border-radius: var(--radius);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: rgb(6 36 46 / 65%);
+}
+dialog h2 {
+  margin-top: 0;
+  line-height: 1.25;
+}
+dialog .actions {
+  margin-top: 1.5rem;
+  justify-content: flex-end;
+}
+.pagination,
+.image-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+.pagination {
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.image-choice img {
+  width: min(100%, 14rem);
+  max-height: 12rem;
+  object-fit: contain;
+  border-radius: var(--radius);
+}
+.state-empty {
+  padding: 1.5rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+.state-loading {
+  color: var(--water-dark);
+  font-weight: 600;
+}
+@media (max-width: 42rem) {
+  .site-header-inner {
+    gap: 0.5rem;
+  }
+  .site-header nav {
+    width: 100%;
+    gap: 0.5rem 1rem;
+  }
+  .account-nav {
+    justify-content: space-between;
+    border-top: 1px solid #ffffff45;
+  }
+  .account-link {
+    flex: 1;
+  }
+  .content {
+    padding-top: 1.25rem;
+  }
+  .card {
+    padding: 1rem;
+  }
 }
 
 .content {

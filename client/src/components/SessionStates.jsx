@@ -1,30 +1,25 @@
 import { Link } from 'react-router'
 import { useAuth } from '../auth/AuthContext.jsx'
+import { Button, PageState } from './Controls.jsx'
 
 export function SessionLoading() {
-  return (
-    <p className="state" role="status">
-      Checking your session…
-    </p>
-  )
+  return <PageState kind="loading">Checking your session…</PageState>
 }
 
 /** The stored session could not be checked; it may still be valid, so nothing is discarded. */
 export function SessionUnavailable() {
   const { retry, logout } = useAuth()
   return (
-    <section className="state" role="alert">
+    <PageState kind="error">
       <h1>We can’t check your session right now</h1>
       <p>The server did not respond as expected. You are still signed in on this device.</p>
       <div className="actions">
-        <button type="button" className="button" onClick={retry}>
-          Try again
-        </button>
-        <button type="button" className="button button-quiet" onClick={logout}>
+        <Button onClick={retry}>Try again</Button>
+        <Button variant="quiet" onClick={logout}>
           Sign out
-        </button>
+        </Button>
       </div>
-    </section>
+    </PageState>
   )
 }
 
