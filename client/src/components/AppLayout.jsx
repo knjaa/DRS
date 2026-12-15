@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router'
-import { useAuth } from '../auth/AuthContext.jsx'
+import { ROLES, useAuth } from '../auth/AuthContext.jsx'
+import { Badge, Button } from './Controls.jsx'
 import { diagnosticsEnabled } from '../diagnostics.js'
 
 const NOTICES = {
@@ -10,6 +11,12 @@ const NOTICES = {
   revocation_unconfirmed:
     'You are signed out on this device, but the server could not confirm it. ' +
     'The old session may stay valid for up to 60 minutes after you signed in.',
+}
+
+const accounts = {
+  [ROLES.READER]: 'reader profile',
+  [ROLES.AUTHOR]: 'author profile',
+  [ROLES.ADMIN]: 'admin account',
 }
 
 function Account() {
@@ -26,14 +33,18 @@ function Account() {
   return (
     <>
       {user && (
-        <NavLink to="/account" className="account-link">
+        <NavLink
+          to="/account"
+          className="account-link"
+          aria-label={user.first_name + ' ' + (accounts[user.role] ?? 'Account')}
+        >
           <span className="account-name">{user.first_name}</span>
-          <span className="role">{user.role}</span>
+          <Badge tone="header">{accounts[user.role] ?? 'Account'}</Badge>
         </NavLink>
       )}
-      <button type="button" className="link-button" onClick={logout}>
+      <Button variant="link" onClick={logout}>
         Sign out
-      </button>
+      </Button>
     </>
   )
 }
@@ -43,6 +54,13 @@ export function AppLayout() {
   const { notice, dismissNotice } = useAuth()
   return (
     <div className="app">
+      <button
+        type="button"
+        className="skip"
+        onClick={() => document.getElementById('content').focus()}
+      >
+        Skip to content
+      </button>
       <header className="site-header">
         <div className="site-header-inner">
           <Link to="/" className="brand">
@@ -67,12 +85,12 @@ export function AppLayout() {
       {notice && (
         <div className="notice" role="status">
           <p>{NOTICES[notice]}</p>
-          <button type="button" className="link-button" onClick={dismissNotice}>
+          <Button variant="link" onClick={dismissNotice}>
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
-      <main className="content">
+      <main className="content" id="content" tabIndex={-1}>
         <Outlet />
       </main>
     </div>
