@@ -126,7 +126,8 @@ across replicas. Keep the separate local integration smoke test.
   Existing health and diagnostics retain their own bodies. Accept health 503 explicitly.
 - Use FormData with repeated field names for arrays and omit the Content-Type header so
   the browser supplies the boundary. Parse typed parts before validation. Send bytes only,
-  never a storage URL. Check size, signature and type in Engine (D19).
+  never a storage URL or public ID. Use the Engine [storage service](../deployment-render.md#integrating-images)
+  for size, MIME type, signature and decoded image checks (D19).
   Append one text part per species or tag. Send numbers as decimal text using a dot.
   Resolve returned root-relative image paths against the Engine origin. Cloudinary returns
   HTTPS URLs. Actual local file serving remains pending. The schema checks URL shape,
@@ -197,7 +198,7 @@ have different audiences. Confirm whether publishing user IDs there is appropria
 | Client and API owners | Keep paths and methods as specified. Public reads include locations, comments, catches by location, forecast and authors. Individual diary entries remain owner-only. Review anonymous visibility and author self-comments. |
 | Auth | Use access_token, token_type and expires_in in seconds. Registration requires password although the PDF registration list omits it, 8–128 characters and no role input. Implemented: emails are stored and matched in lowercase, the third failure itself answers 429, the failure window starts at the first failure, surrounding whitespace is trimmed from profile text and blank values are refused. Confirm profile email changes. |
 | All API owners | Agree on the Error schema, status/code pairs, field details and one-based page/page_size with items and total (20 default, 100 maximum). Confirm filter names and ordering. |
-| Profiles and storage | Require location image on creation, optional avatar, catch and comment images. Use multipart with repeated arrays and optional image replacement on PATCH. Confirm Cloudinary deletion identifier handling since models store URLs. |
+| Profiles and storage | Require an image when creating a location. Avatar, catch and comment images are optional. Confirm removal semantics, storage ID persistence, migration and cleanup policy before implementing the proposed writes. |
 | Locations | Require the PDF descriptive fields even where legacy columns allow null. Require positive recommended_anglers and a nonempty target_fish list despite its empty database default. Tags may be omitted. Confirm free-text categories and whether a separate bait field is needed alongside equipment. |
 | Roles and admin | One pending request per reader, conflict on duplicates or repeated decisions. Require a rejection reason despite nullable storage. Confirm cascade consequences and admin account deletion policy. |
 | Ratings and follows | One updatable rating per non-owner. Rank popular locations by favorite count. Keep favorites separate from follows. Refresh all live sessions after committed follow changes. |

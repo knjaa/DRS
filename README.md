@@ -176,8 +176,10 @@ expected revision and no newer rollout is pending. Automatic smoke triggering is
 
 The [13 December 2026 verification](docs/deployment-render.md#verification-status) confirmed
 revision agreement, frontend assets, database connectivity, migrations, Key Value, worker
-registration, CORS and Socket.IO for that deployment. Production RQ job execution and Cloudinary
-uploads and deletion remain unverified. A [local Brevo test](docs/deployment-render.md#local-brevo-verification)
+registration, CORS and Socket.IO for that deployment. Production RQ job execution remains unverified.
+The [local Cloudinary test](docs/deployment-render.md#local-cloudinary-verification) verified upload,
+retrieval and deletion on 15 December 2026. **Production Cloudinary operations remain NOT VERIFIED.**
+A [local Brevo test](docs/deployment-render.md#local-brevo-verification)
 confirmed mailbox receipt on 14 December 2026. **Production Brevo delivery remains NOT VERIFIED.**
 For backend notifications, [enqueue email after commit](docs/deployment-render.md#email-jobs). See the
 [deployment guide](docs/deployment-render.md) for settings, limitations and rollback.

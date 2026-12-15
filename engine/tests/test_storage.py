@@ -1,9 +1,11 @@
 """Image storage: validation, local filesystem and Cloudinary (network mocked)."""
 
 import hashlib
+from io import BytesIO
 
 import pytest
 import requests
+from PIL import Image
 
 from app.services import storage
 from app.services.storage import (
@@ -12,13 +14,22 @@ from app.services.storage import (
     LocalStorage,
     StorageError,
     StoredImage,
+    UncertainStorageError,
     get_storage,
     validate_image,
 )
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
-WEBP = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 32
+
+def _image(fmt, size=(2, 2), color="blue"):
+    output = BytesIO()
+    with Image.new("RGB", size, color) as image:
+        image.save(output, format=fmt)
+    return output.getvalue()
+
+
+PNG = _image("PNG")
+JPEG = _image("JPEG")
+WEBP = _image("WEBP")
 SECRET = "cloudinary-test-secret-0123456789abcdef"
 LIMIT = 1024
 
@@ -53,6 +64,43 @@ def test_invalid_uploads_are_rejected(data, content_type, reason):
         validate_image(data, content_type, LIMIT)
 
 
+@pytest.mark.parametrize(
+    ("data", "mime"), [(PNG, "image/png"), (JPEG, "image/jpeg"), (WEBP, "image/webp")]
+)
+def test_reject_truncated_or_malformed_images(data, mime, tmp_path):
+    for invalid in (
+        data[:-1],
+        data[:12],
+        data + b"extra",
+        data[:12] + bytes(len(data) - 24) + data[-12:],
+    ):
+        with pytest.raises(ImageValidationError):
+            LocalStorage(tmp_path, LIMIT).upload(invalid, mime)
+    assert not list(tmp_path.iterdir())
+
+
+def test_limits_before_decode(monkeypatch):
+    assert validate_image(PNG, "image/png", len(PNG)) == "png"
+    with pytest.raises(ImageValidationError, match="byte limit"):
+        validate_image(PNG, "image/png", len(PNG) - 1)
+    with pytest.raises(ImageValidationError, match="decoded"):
+        validate_image(_image("PNG", (8193, 1)), "image/png", LIMIT)
+    monkeypatch.setattr(storage, "MAX_PIXELS", 3)
+    with pytest.raises(ImageValidationError, match="decoded"):
+        validate_image(PNG, "image/png", LIMIT)
+
+
+def test_animated_pixel_budget(monkeypatch):
+    output = BytesIO()
+    first = Image.new("RGB", (2, 2), "blue")
+    second = Image.new("RGB", (2, 2), "red")
+    first.save(output, format="PNG", save_all=True, append_images=[second])
+    assert validate_image(output.getvalue(), "image/png", LIMIT) == "png"
+    monkeypatch.setattr(storage, "MAX_PIXELS", 7)
+    with pytest.raises(ImageValidationError, match="decoded"):
+        validate_image(output.getvalue(), "image/png", LIMIT)
+
+
 # --- local filesystem --------------------------------------------------------------------------
 
 
@@ -76,7 +124,7 @@ def test_local_upload_never_overwrites(tmp_path, monkeypatch):
     monkeypatch.setattr(storage.uuid, "uuid4", lambda: FixedUUID)
     stored = store.upload(PNG, "image/png")
     with pytest.raises(FileExistsError):
-        store.upload(PNG[:8] + b"\x01" * 8, "image/png")
+        store.upload(_image("PNG", color="red"), "image/png")
     assert (tmp_path / stored.asset_id).read_bytes() == PNG
 
 
@@ -119,7 +167,9 @@ def cloud(monkeypatch):
     calls = []
     responses = []
 
-    def fake_post(url, data=None, files=None, timeout=None):
+    def fake_post(url, data=None, files=None, timeout=None, allow_redirects=True):
+        assert allow_redirects is False
+        assert timeout == (5, 30)
         calls.append({"url": url, "data": data, "files": files, "timeout": timeout})
         result = responses.pop(0)
         if isinstance(result, Exception):
@@ -139,8 +189,19 @@ def expected_signature(params):
 
 def upload_ok(call):
     public_id = call["data"]["public_id"]
+    extension = call["files"]["file"][0].split(".")[-1]
     return FakeResponse(
-        200, {"public_id": public_id, "secure_url": f"https://res.cloudinary.com/x/{public_id}.png"}
+        200,
+        {
+            "public_id": public_id,
+            "version": 123,
+            "resource_type": "image",
+            "type": "upload",
+            "format": extension,
+            "secure_url": (
+                f"https://res.cloudinary.com/demo-cloud/image/upload/v123/{public_id}.{extension}"
+            ),
+        },
     )
 
 
@@ -164,14 +225,16 @@ def test_cloudinary_upload_is_signed_and_never_overwrites(cloud, monkeypatch):
     assert payload == PNG
     assert content_type == "image/png"
     assert stored == StoredImage(
-        data["public_id"], f"https://res.cloudinary.com/x/{stored.asset_id}.png"
+        data["public_id"],
+        f"https://res.cloudinary.com/demo-cloud/image/upload/v123/{stored.asset_id}.png",
     )
     assert stored.asset_id.startswith("drs/")
     assert len(stored.asset_id) == 36
 
 
 def _respond_with(calls, make_response):
-    def fake_post(url, data=None, files=None, timeout=None):
+    def fake_post(url, data=None, files=None, timeout=None, allow_redirects=True):
+        assert allow_redirects is False
         calls.append({"url": url, "data": data, "files": files, "timeout": timeout})
         return make_response(calls[-1])
 
@@ -195,8 +258,8 @@ def test_cloudinary_rejects_invalid_images_without_network(cloud):
     ("failure", "reason"),
     [
         (requests.Timeout(), "timed out"),
-        (requests.ConnectionError(), "ConnectionError"),
-        (FakeResponse(401, {"error": {"message": "Invalid Signature"}}), "HTTP 401: Invalid"),
+        (requests.ConnectionError(), "transport error"),
+        (FakeResponse(401, {"error": {"message": "Invalid Signature"}}), "HTTP 401"),
         (FakeResponse(500, None), "HTTP 500"),
         (FakeResponse(200, {"public_id": "drs/other", "secure_url": "https://x"}), "unexpected"),
     ],
@@ -213,7 +276,9 @@ def test_cloudinary_rejects_plain_http_urls_and_existing_assets(cloud, monkeypat
     store, calls, _ = cloud
 
     def http_url(call):
-        return FakeResponse(200, {"public_id": call["data"]["public_id"], "secure_url": "http://x"})
+        response = upload_ok(call)
+        response._body["secure_url"] = response._body["secure_url"].replace("https:", "http:")
+        return response
 
     monkeypatch.setattr(storage.requests, "post", _respond_with(calls, http_url))
     with pytest.raises(StorageError, match="unexpected"):
@@ -253,6 +318,103 @@ def test_cloudinary_delete_failures(cloud):
     responses.append(requests.Timeout())
     with pytest.raises(StorageError, match="timed out"):
         store.delete("drs/" + "c" * 32)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("res.cloudinary.com", "res.cloudinary.com.example.invalid"),
+        ("res.cloudinary.com", "res.cloudinary.com@example.invalid"),
+        ("demo-cloud", "other"),
+        ("image/upload", "video/upload"),
+        ("v123", "v124"),
+        ("drs/", "drs/other"),
+        (".png", ".jpg"),
+        (".png", ".png?extra"),
+    ],
+)
+def test_delivery_url_identity(cloud, monkeypatch, old, new):
+    store, calls, _ = cloud
+
+    def wrong_url(call):
+        response = upload_ok(call)
+        response._body["secure_url"] = response._body["secure_url"].replace(old, new)
+        return response
+
+    monkeypatch.setattr(storage.requests, "post", _respond_with(calls, wrong_url))
+    with pytest.raises(UncertainStorageError, match="URL") as info:
+        store.upload(PNG, "image/png")
+    assert len(calls) == 1
+    assert info.value.asset_id == calls[0]["data"]["public_id"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("version", True),
+        ("version", 0),
+        ("public_id", "drs/other"),
+        ("format", "jpg"),
+        ("type", "private"),
+        ("resource_type", "video"),
+        ("secure_url", None),
+        ("existing", 0),
+        ("error", {}),
+    ],
+)
+def test_upload_metadata(cloud, monkeypatch, field, value):
+    store, calls, _ = cloud
+
+    def bad_field(call):
+        response = upload_ok(call)
+        response._body[field] = value
+        return response
+
+    monkeypatch.setattr(storage.requests, "post", _respond_with(calls, bad_field))
+    with pytest.raises(UncertainStorageError):
+        store.upload(PNG, "image/png")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("action", ["upload", "destroy"])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        FakeResponse(307, {}),
+        FakeResponse(308, {}),
+        FakeResponse(503, {"error": {"message": SECRET}}),
+        FakeResponse(200, None),
+        FakeResponse(200, []),
+        FakeResponse(200, "message"),
+        FakeResponse(200, {"result": ["ok"]}),
+        FakeResponse(200, {"result": "ok", "error": SECRET}),
+        requests.Timeout(SECRET),
+        requests.ConnectionError(SECRET),
+    ],
+)
+def test_uncertain_outcome_never_retried(cloud, action, reply, caplog):
+    store, calls, responses = cloud
+    responses.append(reply)
+    operation, args = (
+        (store.upload, (PNG, "image/png"))
+        if action == "upload"
+        else (store.delete, ("drs/" + "a" * 32,))
+    )
+    with pytest.raises(UncertainStorageError) as info:
+        operation(*args)
+    assert len(calls) == 1
+    assert info.value.asset_id == calls[0]["data"]["public_id"]
+    assert SECRET not in str(info.value) + caplog.text
+
+
+def test_provider_text_is_private(cloud, caplog):
+    store, calls, responses = cloud
+    responses.append(FakeResponse(400, {"error": {"message": SECRET}}))
+    with pytest.raises(StorageError, match="HTTP 400") as info:
+        store.upload(PNG, "image/png")
+    assert not isinstance(info.value, UncertainStorageError)
+    assert SECRET not in str(info.value) + caplog.text
+    assert len(calls) == 1
 
 
 # --- backend selection -------------------------------------------------------------------------

@@ -72,7 +72,7 @@ flowchart LR
 | Users, roles, profile data, password hashes | Engine | PostgreSQL `users` | permanent |
 | Author role requests (+ rejection reason) | Engine | PostgreSQL `role_requests` | permanent |
 | Locations, ratings, favourites, follows, comments, catches | Engine | PostgreSQL | permanent |
-| Images (profile, location, catch) | Engine | `engine/uploads/` volume in dev; Cloudinary in prod (path/URL stored in DB) | permanent |
+| Images (profile, location, catch, comment) | Engine | `/data/uploads` on the development Compose volume by default. Cloudinary when configured. Models store URLs only. [Asset ownership and cleanup proposal](deployment-render.md#integrating-images) | Until replacement or deletion |
 | Failed-login counter | Engine | Redis `auth:fail:<email>` | TTL 15 min |
 | Login lockout | Engine | Redis `auth:lock:<email>` | TTL 15 min |
 | Revoked JWTs | Engine | Redis `jwt:blocklist:<jti>` | TTL = remaining token lifetime |
@@ -379,7 +379,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R29 | Client + server validation; hashed passwords | Client + Engine | — | — | scrypt hashing and validation on both sides done for registration and login; other forms and endpoints pending |
 | R30 | Config in env vars; CORS limited to client URL | Engine `config.py` | — | `.env` | done; per-environment validation (`APP_ENV`, D16) |
 | R31 | Use a virtual environment | Engine | — | — | documented in README |
-| R32 | Optional cloud deployment (Render/Neon/Redis/Cloudinary) | Client on Vercel, Engine and worker on Render Free, Neon and Key Value | — | — | [Automatic deployment](deployment-render.md#verification-status) and [manual revision-aware smoke](cloud-smoke.md) verified for one main revision. Automatic smoke deferred. Cloudinary and production job execution unverified. Production Brevo delivery **NOT VERIFIED** |
+| R32 | Optional cloud deployment (Render/Neon/Redis/Cloudinary) | Client on Vercel, Engine and worker on Render Free, Neon and Key Value | — | — | [Automatic deployment](deployment-render.md#verification-status) and [manual revision-aware smoke](cloud-smoke.md) verified for one main revision. Automatic smoke deferred. [Local Cloudinary E2E passed](deployment-render.md#local-cloudinary-verification). Production Cloudinary operations, RQ execution and Brevo delivery **NOT VERIFIED** |
 
 ## 6. Decisions (where the spec leaves a choice open)
 
