@@ -54,6 +54,13 @@ export function AuthProvider({ children }) {
   const applied = useRef(0)
   // Storage events can arrive after another tab has already replaced the token.
   const confirmedToken = useRef(null)
+  const isSessionCurrent = useCallback(() => {
+    return (
+      session.generation === epoch.current &&
+      confirmedToken.current !== null &&
+      confirmedToken.current === getToken()
+    )
+  }, [session.generation])
 
   const refreshUser = useCallback(() => {
     const token = getToken()
@@ -66,7 +73,7 @@ export function AuthProvider({ children }) {
         if (isStale() || order < applied.current) return
         applied.current = order
         confirmedToken.current = token
-        setSession({ status: 'authenticated', user })
+        setSession({ status: 'authenticated', user, generation: startedIn })
       },
       () => {
         // A 401 has already ended the session (onUnauthorized below). Anything else says nothing
@@ -128,7 +135,7 @@ export function AuthProvider({ children }) {
         return false
       // Ignore reads started before this confirmation, including socket refreshes in flight.
       applied.current = ++requested.current
-      setSession({ status: 'authenticated', user: updated })
+      setSession({ status: 'authenticated', user: updated, generation: startedIn })
       return true
     },
     [session.user, refreshUser],
@@ -243,11 +250,12 @@ export function AuthProvider({ children }) {
       logout,
       refreshUser,
       saveProfile,
+      isSessionCurrent,
       retry,
       notice,
       dismissNotice: () => setNotice(null),
     }),
-    [session, login, logout, refreshUser, saveProfile, retry, notice],
+    [session, login, logout, refreshUser, saveProfile, isSessionCurrent, retry, notice],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

@@ -5,6 +5,7 @@ import { ROLES, useAuth } from '../auth/AuthContext.jsx'
 import { profileFields, validateProfile } from '../auth/validation.js'
 import { Badge, Button } from '../components/Controls.jsx'
 import { ImagePicker } from '../components/ImagePicker.jsx'
+import { AuthorRequest } from '../components/AuthorRequest.jsx'
 import { PersonalFields } from '../components/PersonalFields.jsx'
 import { useForm } from '../components/useForm.js'
 
@@ -189,6 +190,11 @@ function Profile({ user, canEdit }) {
           </div>
         </div>
       )}
+      {user.role === ROLES.READER && (
+        <div hidden={!!mode}>
+          <AuthorRequest />
+        </div>
+      )}
       {canEdit && mode && (
         <Editor
           avatar={mode === 'avatar'}
@@ -203,10 +209,10 @@ function Profile({ user, canEdit }) {
 }
 
 export function AccountPage() {
-  const { user, hasRole } = useAuth()
+  const { user, hasRole, generation } = useAuth()
   return (
     <Profile
-      key={user.id + ':' + user.role}
+      key={generation + ':' + user.id + ':' + user.role}
       user={user}
       canEdit={hasRole(ROLES.READER, ROLES.AUTHOR)}
     />

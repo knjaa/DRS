@@ -118,11 +118,27 @@ establish that a proposed route or event exists.
    does not check that the account still exists.
 
 ### 3.2 Author role request (real-time + e-mail)
+
+The following server flow is proposed. The React screens use the agreed contracts.
+The request endpoints, server event, decision email trigger and admin user endpoints
+are pending. Client tests with simulated responses do not verify live delivery.
+
 1. Reader `POST /api/role-requests` → row in `role_requests` (status `pending`).
 2. Engine emits `role_request:new` to Socket.IO room `admins` → admin dashboard updates live.
 3. Admin `PATCH /api/role-requests/<id>` approve/reject (reason required on reject).
 4. After commit, Engine calls `app.services.jobs.enqueue_email` with the applicant's address,
    the decision and any rejection reason. The worker sends the message asynchronously.
+
+Readers check their latest request on `/#/account` before submitting. Only a confirmed
+account refresh changes the displayed role. On `/#/admin/role-requests`, the pending count
+and list come from REST. The shared socket signals when to refresh, including after
+reconnection. Duplicate events are coalesced and cannot approve requests or replay writes.
+An unconfirmed decision requires a manual list reload before another decision.
+
+The administrator directory at `/#/admin/users` supports pagination only. The UI waits
+for HTTP 204 before removing an account. Administrator and self-deletion remain unavailable
+pending team agreement. The Engine must enforce permissions, handle concurrent changes
+and confirm deletion cascades before live use.
 
 ### 3.3 New catch notification to followers
 1. User `POST /api/locations/<id>/catches` → row in `catches`.
@@ -356,10 +372,10 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R6 | 3 failed logins → 15 min lockout (TTL key) | Engine `services/auth_guard` | — | Redis | done (tested, including parallel attempts); the client shows a countdown from `Retry-After` |
 | R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | done (tested): endpoint, blocklist for REST and Socket.IO, socket re-authorisation, client logout |
 | R8 | Registration with full profile; default role *reader* | Engine `api/auth` | REST | PostgreSQL `users` | done (tested): backend and registration page |
-| R9 | Request author role; admin approves/rejects with reason | Engine `api/role_requests` | REST | PostgreSQL `role_requests` | model done, endpoint pending |
+| R9 | Request author role; admin approves/rejects with reason | Client + Engine `api/role_requests` | REST | PostgreSQL `role_requests` | Reader and administrator UI ready. REST endpoints pending. The admin list identifies applicants by user ID. |
 | R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP or Brevo HTTPS | — | [local Brevo delivery verified](deployment-render.md#local-brevo-verification), role decision trigger pending |
-| R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | room membership from DB role done, event pending |
-| R12 | Admin lists/deletes users | Engine `api/users` | REST | PostgreSQL | pending |
+| R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | Room membership and admin UI implemented. The client refreshes pending requests over REST on `role_request:new` and reconnect. Server event and request endpoints pending. |
+| R12 | Admin lists/deletes users | Client + Engine `api/users` | REST | PostgreSQL | Admin UI ready for pagination and confirmed reader/author deletion. REST endpoints pending. Admin deletion, including self-deletion, stays unavailable pending team agreement. |
 | R13 | Edit own profile + profile picture | Client + Engine `api/users` | REST (JSON and multipart) | PostgreSQL + uploads | Profile reads implemented. Client forms ready for readers and authors. Server writes pending. |
 | R14 | Authors create locations (all listed fields, lat/lon ranges) | Engine `api/locations` | REST | PostgreSQL `locations` | model done, endpoint pending |
 | R15 | Only the author edits/deletes own location | Engine (authorization) | — | — | pending |

@@ -1,4 +1,6 @@
+import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
+import { createRoleNotifications, RoleNotifications } from '../api/roleNotifications.js'
 import { ROLES, useAuth } from '../auth/AuthContext.jsx'
 import { Badge, Button } from './Controls.jsx'
 import { diagnosticsEnabled } from '../diagnostics.js'
@@ -51,7 +53,21 @@ function Account() {
 
 /** Header, navigation, session notices and the current page. */
 export function AppLayout() {
-  const { notice, dismissNotice } = useAuth()
+  const { generation, user } = useAuth()
+  const admin = user?.role === ROLES.ADMIN
+  return <Layout key={admin ? generation + ':' + user.id : 'standard'} admin={admin} />
+}
+
+function Layout({ admin }) {
+  const { notice, dismissNotice, isSessionCurrent, refreshUser } = useAuth()
+  const [count, setCount] = useState(undefined)
+  const [offline, setOffline] = useState(false)
+  const feed = useMemo(
+    () =>
+      admin ? createRoleNotifications(isSessionCurrent, refreshUser, setCount, setOffline) : null,
+    [admin, isSessionCurrent, refreshUser],
+  )
+  useEffect(() => feed?.start(), [feed])
   return (
     <div className="app">
       <button
@@ -75,6 +91,22 @@ export function AppLayout() {
             <NavLink to="/" end>
               Home
             </NavLink>
+            {admin && (
+              <>
+                <NavLink to="/admin/role-requests">
+                  Role requests{' '}
+                  <span role="status" aria-live="polite" aria-atomic="true">
+                    {count !== undefined && (
+                      <Badge tone="header">
+                        {count === null ? 'Count unavailable' : count + ' pending'}
+                      </Badge>
+                    )}
+                    {offline && ' Live updates paused'}
+                  </span>
+                </NavLink>
+                <NavLink to="/admin/users">Users</NavLink>
+              </>
+            )}
             {diagnosticsEnabled() && <NavLink to="/diagnostics">Diagnostics</NavLink>}
           </nav>
           <nav aria-label="Account" className="account-nav">
@@ -91,7 +123,9 @@ export function AppLayout() {
         </div>
       )}
       <main className="content" id="content" tabIndex={-1}>
-        <Outlet />
+        <RoleNotifications.Provider value={feed}>
+          <Outlet />
+        </RoleNotifications.Provider>
       </main>
     </div>
   )
