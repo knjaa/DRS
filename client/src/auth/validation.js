@@ -42,7 +42,7 @@ function birthDate(value) {
 
 export const GENDERS = ['male', 'female', 'other']
 
-const REGISTRATION = {
+const PROFILE = {
   first_name: text(80),
   last_name: text(80),
   email,
@@ -51,8 +51,10 @@ const REGISTRATION = {
   country: text(80),
   street: text(120),
   street_number: text(20),
-  password: password(8),
 }
+export const profileFields = Object.keys(PROFILE)
+export const validateProfile = (values) => check(PROFILE, values)
+const REGISTRATION = { ...PROFILE, password: password(8) }
 const LOGIN = { email, password: password(1) }
 
 function check(rules, values) {

@@ -10,6 +10,8 @@ import {
   TOKEN_KEY,
 } from '../api/http.js'
 import { closeSocket, reconnectSocket, retrySocket, socket } from '../api/socket.js'
+import { avatarSource, replaceAvatar, updateProfile } from '../api/profile.js'
+import { profileFields, validateProfile } from './validation.js'
 
 export const ROLES = Object.freeze({ READER: 'reader', AUTHOR: 'author', ADMIN: 'admin' })
 
@@ -19,6 +21,7 @@ const LOADING = { status: 'loading', user: null }
 const UNAVAILABLE = { status: 'unavailable', user: null }
 
 const AuthContext = createContext(null)
+const privateFields = [...profileFields, 'id', 'role', 'created_at', 'avatar_url']
 
 async function fetchUser() {
   const user = await api('/users/me')
@@ -49,6 +52,8 @@ export function AuthProvider({ children }) {
   const epoch = useRef(0)
   const requested = useRef(0)
   const applied = useRef(0)
+  // Storage events can arrive after another tab has already replaced the token.
+  const confirmedToken = useRef(null)
 
   const refreshUser = useCallback(() => {
     const token = getToken()
@@ -60,6 +65,7 @@ export function AuthProvider({ children }) {
       (user) => {
         if (isStale() || order < applied.current) return
         applied.current = order
+        confirmedToken.current = token
         setSession({ status: 'authenticated', user })
       },
       () => {
@@ -71,12 +77,70 @@ export function AuthProvider({ children }) {
     )
   }, [])
 
+  const saveProfile = useCallback(
+    async (changes, file, signal) => {
+      const owner = session.user
+      const token = getToken()
+      if (
+        !token ||
+        token !== confirmedToken.current ||
+        ![ROLES.READER, ROLES.AUTHOR].includes(owner?.role)
+      ) {
+        throw new ApiError('Not permitted', { status: 403 })
+      }
+      const startedIn = epoch.current
+      const order = ++requested.current
+      let updated
+      try {
+        updated = file ? await replaceAvatar(file, signal) : await updateProfile(changes, signal)
+      } catch (error) {
+        if (
+          error.status === 403 &&
+          !signal.aborted &&
+          startedIn === epoch.current &&
+          token === getToken()
+        )
+          void refreshUser()
+        throw error
+      }
+      if (
+        signal.aborted ||
+        startedIn !== epoch.current ||
+        token !== getToken() ||
+        order < applied.current
+      )
+        return false
+      if (
+        updated?.id !== owner.id ||
+        updated.role !== owner.role ||
+        !privateFields.every((name) => Object.hasOwn(updated, name)) ||
+        Object.keys(updated).length !== privateFields.length ||
+        !profileFields.every((name) => typeof updated[name] === 'string') ||
+        Object.keys(validateProfile(updated)).length ||
+        updated.created_at !== owner.created_at ||
+        (file
+          ? !avatarSource(updated.avatar_url) || updated.avatar_url === owner.avatar_url
+          : updated.avatar_url !== owner.avatar_url ||
+            !Object.entries(changes).every(([name, value]) =>
+              name === 'email' ? updated.email === value.toLowerCase() : updated[name] === value,
+            ))
+      )
+        return false
+      // Ignore reads started before this confirmation, including socket refreshes in flight.
+      applied.current = ++requested.current
+      setSession({ status: 'authenticated', user: updated })
+      return true
+    },
+    [session.user, refreshUser],
+  )
+
   const retry = useCallback(() => {
     setSession((current) => (current.status === 'unavailable' ? LOADING : current))
     return refreshUser()
   }, [refreshUser])
 
   const endSession = useCallback((reason) => {
+    confirmedToken.current = null
     epoch.current += 1
     clearToken()
     setSession(ANONYMOUS)
@@ -137,6 +201,7 @@ export function AuthProvider({ children }) {
     const onStorage = (event) => {
       // Another tab signed in or out (key is null after localStorage.clear()).
       if (event.key !== null && event.key !== TOKEN_KEY) return
+      confirmedToken.current = null
       const signedIn = Boolean(getToken())
       epoch.current += 1
       setNotice(signedIn ? null : 'ended_elsewhere')
@@ -177,11 +242,12 @@ export function AuthProvider({ children }) {
       login,
       logout,
       refreshUser,
+      saveProfile,
       retry,
       notice,
       dismissNotice: () => setNotice(null),
     }),
-    [session, login, logout, refreshUser, retry, notice],
+    [session, login, logout, refreshUser, saveProfile, retry, notice],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

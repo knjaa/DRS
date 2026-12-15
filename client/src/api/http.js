@@ -88,10 +88,19 @@ async function readBody(res) {
  * - `acceptStatuses`: extra statuses to resolve with instead of rejecting, for endpoints whose
  *   error payload is meaningful (the health check returns its report with 503).
  * - `auth: false`: do not send the stored token (login, registration).
+ * - `expectedStatus`: require a specific success status for confirmed writes.
  */
 export async function api(
   path,
-  { method = 'GET', body, headers = {}, signal, acceptStatuses = [], auth = true } = {},
+  {
+    method = 'GET',
+    body,
+    headers = {},
+    signal,
+    acceptStatuses = [],
+    auth = true,
+    expectedStatus,
+  } = {},
 ) {
   const token = auth ? getToken() : null
   const encoded = encodeBody(body)
@@ -115,6 +124,9 @@ export async function api(
 
   if (res.status === 401 && token && token === getToken()) {
     unauthorizedListeners.forEach((listener) => listener())
+  }
+  if (res.ok && expectedStatus !== undefined && res.status !== expectedStatus) {
+    throw new ApiError('Unexpected success status', { status: res.status })
   }
 
   let data

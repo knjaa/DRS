@@ -456,3 +456,59 @@ form .button {
 [role='timer'] {
   font-variant-numeric: tabular-nums;
 }
+
+.profile-heading {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border-radius: var(--radius);
+  background: var(--shore);
+  margin-bottom: 1.25rem;
+}
+.portrait {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(4rem, 12vw, 6rem);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 50%;
+  background: var(--deep);
+  color: white;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.profile h2 {
+  color: var(--deep);
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.profile .facts {
+  margin-bottom: 1.5rem;
+}
+.profile-editor fieldset {
+  min-width: 0;
+  margin: 1rem 0 0;
+  padding: 0;
+  border: 0;
+}
+.profile-editor .actions .button {
+  width: auto;
+}
+@media (max-width: 30rem) {
+  .profile .facts {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .profile dt {
+    font-size: 0.9rem;
+  }
+  .profile dd {
+    margin-bottom: 0.75rem;
+  }
+  .profile .actions .button {
+    width: 100%;
+  }
+}
