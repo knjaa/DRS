@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { it, expect, vi } from 'vitest'
 import App from '../App.jsx'
-import { storeToken } from '../api/http.js'
+import { storeToken, TOKEN_KEY } from '../api/http.js'
+import { rateLocation } from '../api/locations.js'
 import { fakeEngine, USER, NETWORK_FAILURE, deferred } from '../test/engine.js'
 
 vi.mock('socket.io-client', async () => {
@@ -272,4 +273,189 @@ it('replaces a broken image and refuses untrusted image hosts', async () => {
   const photo = await screen.findByRole('img')
   fireEvent.error(photo)
   expect(screen.getAllByText('Photo unavailable')).toHaveLength(2)
+})
+
+const put = 'PUT /locations/3/rating'
+const me = 'GET /users/me'
+const score = (value) => screen.getByRole('radio', { name: String(value) })
+async function ratingSession(account = USER) {
+  if (account) storeToken('rating-session', 3600)
+  const session = setup({ [me]: { body: account }, [detail]: { body: item } }, '/locations/3')
+  if (account) await screen.findByText(account.first_name)
+  await screen.findByRole('heading', { name: item.name })
+  return session
+}
+
+it.each([
+  null,
+  { ...USER, role: 'admin' },
+  { ...USER, id: item.author_id, role: 'author' },
+  { ...USER, id: item.author_id },
+])('shows the average without a rating action for restricted viewers %#', async (account) => {
+  const { engine } = await ratingSession(account)
+  expect(screen.getByText('4 / 5')).toBeVisible()
+  expect(screen.queryByRole('radio')).toBeNull()
+  expect(engine.calls(put)).toHaveLength(0)
+})
+
+it.each(['reader', 'author'])(
+  'lets a non-owner %s set and update a rating without guessing the average',
+  async (role) => {
+    const { user, engine } = await ratingSession({ ...USER, role })
+    const save = screen.getByRole('button', { name: 'Save rating' })
+    expect(save).toBeDisabled()
+    expect(screen.getByRole('group', { name: 'Rate this location' })).toBeVisible()
+    expect(screen.getAllByRole('radio')).toHaveLength(5)
+    expect(screen.queryByRole('radio', { checked: true })).toBeNull()
+    const write = deferred()
+    const read = deferred()
+    engine.routes[put] = write.promise
+    engine.routes[detail] = read.promise
+    await user.click(score(5))
+    act(() => {
+      save.click()
+      save.click()
+    })
+    expect(screen.getByText('Saving rating…')).toBeVisible()
+    expect(engine.calls(put)).toHaveLength(1)
+    expect(engine.calls(put)[0].body).toEqual({ value: 5 })
+    expect(engine.calls(put)[0].headers.Authorization).toBe('Bearer rating-session')
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/locations/3/rating',
+      expect.objectContaining({ method: 'PUT', redirect: 'error' }),
+    )
+    expect(screen.queryByText(/Last confirmed/)).toBeNull()
+    write.resolve({ body: { value: 5 } })
+    await screen.findByText('Refreshing average…')
+    expect(screen.getByText('4 / 5')).toBeVisible()
+    expect(screen.getByText('Last confirmed rating: 5 / 5')).toBeVisible()
+    expect(score(1)).toBeDisabled()
+    read.resolve({ body: { ...item, average_rating: 4.25 } })
+    await screen.findByText('4.25 / 5')
+    const update = screen.getByText('Update rating')
+    expect(update).toBeDisabled()
+    engine.routes[put] = { body: { value: 1 } }
+    engine.routes[detail] = { body: { ...item, average_rating: 3.25 } }
+    await user.click(score(1))
+    await user.click(update)
+    await screen.findByText('3.25 / 5')
+    expect(engine.calls(put).map((request) => request.body)).toEqual([{ value: 5 }, { value: 1 }])
+    expect(engine.calls(detail).at(-1).headers.Authorization).toBeUndefined()
+  },
+)
+
+it.each([0, 6, 1.5, '4', null])('rejects invalid rating %j before transmission', async (value) => {
+  const engine = fakeEngine({})
+  await expect(rateLocation(3, value)).rejects.toThrow()
+  expect(engine.calls(put)).toHaveLength(0)
+})
+
+it.each([
+  NETWORK_FAILURE,
+  { status: 503 },
+  { status: 202, body: { value: 3 } },
+  { status: 204 },
+  { body: { value: 4 } },
+  { body: { value: '3' } },
+  { body: { value: 3, extra: true } },
+])('never confirms or repeats an uncertain rating %#', async (answer) => {
+  const { engine, user } = await ratingSession()
+  engine.routes[put] = answer
+  await user.click(score(3))
+  await user.click(screen.getByText('Save rating'))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/not confirmed/)
+  expect(screen.queryByText(/Last confirmed/)).toBeNull()
+  expect(screen.getByText('4 / 5')).toBeVisible()
+  expect(screen.getByText('Save rating')).toBeDisabled()
+  expect(engine.calls(put)).toHaveLength(1)
+})
+
+it.each([
+  { status: 404 },
+  NETWORK_FAILURE,
+  { body: { ...item, id: 8 } },
+  { body: { ...item, average_rating: null } },
+])('retries only the average read after a confirmed write %#', async (answer) => {
+  const { user, engine } = await ratingSession()
+  engine.routes[put] = { body: { value: 2 } }
+  engine.routes[detail] = answer
+  await user.click(score(2))
+  await user.click(screen.getByText('Save rating'))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Rating saved/)
+  engine.routes[detail] = { body: { ...item, average_rating: 3.5 } }
+  await user.click(screen.getByText('Refresh average'))
+  await screen.findByText('3.5 / 5')
+  expect(engine.calls(put)).toHaveLength(1)
+})
+
+it('keeps the stale average warning if a subsequent change is rejected', async () => {
+  const { user, engine } = await ratingSession()
+  engine.routes[put] = { body: { value: 2 } }
+  engine.routes[detail] = NETWORK_FAILURE
+  await user.click(score(2))
+  await user.click(screen.getByText('Save rating'))
+  await screen.findByText('Refresh average')
+  engine.routes[put] = { status: 422 }
+  await user.click(score(5))
+  await user.click(screen.getByText('Update rating'))
+  await screen.findByText(/server rejected/)
+  expect(screen.getByText(/average may be out of date/)).toBeVisible()
+  expect(screen.getByText('Last confirmed rating: 2 / 5')).toBeVisible()
+  engine.routes[detail] = { body: { ...item, average_rating: 3.75 } }
+  await user.click(screen.getByText('Refresh average'))
+  await screen.findByText('3.75 / 5')
+  expect(engine.calls(put)).toHaveLength(2)
+})
+
+it.each([404, 405, 501, 422])('handles HTTP %i without faking success', async (status) => {
+  const { user, engine } = await ratingSession()
+  engine.routes[put] = { status }
+  await user.click(score(2))
+  await user.click(screen.getByText('Save rating'))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    status === 422 ? /rejected/ : /unavailable/,
+  )
+  expect(screen.queryByText(/Last confirmed/)).toBeNull()
+})
+
+it.each([401, 403])('withdraws rating controls on HTTP %i', async (status) => {
+  const { user, engine } = await ratingSession()
+  engine.routes[me] = { body: { ...USER, role: 'admin' } }
+  engine.routes[put] = { status }
+  await user.click(score(2))
+  await user.click(screen.getByText('Save rating'))
+  await screen.findByText(status === 401 ? 'Sign in' : 'admin account')
+  expect(screen.queryByRole('radio')).toBeNull()
+  if (status === 403) expect(engine.calls(me)).toHaveLength(2)
+})
+
+it('blocks a write before a cross-tab token change is announced', async () => {
+  const { user, engine } = await ratingSession()
+  await user.click(score(4))
+  storeToken('other', 3600)
+  await user.click(screen.getByText('Save rating'))
+  expect(engine.calls(put)).toHaveLength(0)
+  expect(screen.getByRole('alert')).toHaveTextContent(/Session changed/)
+})
+
+it.each(['write', 'refresh'])('ignores a late %s after an account switch', async (step) => {
+  const { user, engine } = await ratingSession()
+  const wait = deferred()
+  engine.routes[put] = step === 'write' ? wait.promise : { body: { value: 5 } }
+  if (step === 'refresh') engine.routes[detail] = wait.promise
+  await user.click(score(5))
+  await user.click(screen.getByText('Save rating'))
+  if (step === 'refresh') await screen.findByText('Refreshing average…')
+  engine.routes[me] = { body: { ...USER, id: 22, first_name: 'Other' } }
+  engine.routes[detail] = { body: item }
+  storeToken('replacement', 3600)
+  fireEvent(window, new StorageEvent('storage', { key: TOKEN_KEY }))
+  await screen.findByText('Other')
+  await screen.findByText('Save rating')
+  await act(async () =>
+    wait.resolve({ body: step === 'write' ? { value: 5 } : { ...item, average_rating: 5 } }),
+  )
+  expect(screen.queryByText(/Last confirmed/)).toBeNull()
+  expect(screen.getByText('4 / 5')).toBeVisible()
+  expect(score(5)).not.toBeChecked()
 })

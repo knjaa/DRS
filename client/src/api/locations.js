@@ -69,7 +69,11 @@ export function locationQuery(params) {
 function rank(row, sort) {
   if (sort === 'popular') return row.favorite_count
   if (sort === 'rating') return row.average_rating ?? 0
-  return row.created_at
+  return creationTime(row.created_at)
+}
+
+export function creationTime(timestamp) {
+  return timestamp
     .replace(/(?:Z|\+00:00)$/, '')
     .replace(/(\.\d*?)0+$/, '$1')
     .replace(/\.$/, '')
@@ -93,6 +97,14 @@ function matchesQuery(items, params) {
   })
 }
 
+function validLocations(result, page, size) {
+  return (
+    validPage(result, page, size) &&
+    result.items.every(validLocation) &&
+    new Set(result.items.map((row) => row.id)).size === result.items.length
+  )
+}
+
 // Both public reads are proposed. Never attach a session token to them.
 export async function readLocations(path, signal) {
   const result = await api('/locations' + path, {
@@ -107,14 +119,69 @@ export async function readLocations(path, signal) {
   } else {
     const params = new URLSearchParams(path)
     if (
-      !validPage(result, Number(params.get('page')), Number(params.get('page_size'))) ||
-      !result.items.every(validLocation) ||
-      !matchesQuery(result.items, params) ||
-      new Set(result.items.map((row) => row.id)).size !== result.items.length
+      !validLocations(result, Number(params.get('page')), Number(params.get('page_size'))) ||
+      !matchesQuery(result.items, params)
     )
       throw new Error('Invalid location page')
   }
   return result
+}
+
+export async function listFavorites(page, signal, size = pageSize) {
+  const query = new URLSearchParams({ page, page_size: size })
+  const data = await api('/users/me/favorites?' + query, {
+    expectedStatus: 200,
+    redirect: 'error',
+    signal,
+  })
+  if (!validLocations(data, page, size) || data.items.some((item) => item.favorite_count === 0))
+    throw new Error('Invalid favorites page')
+  return data
+}
+
+// There is no single-location membership endpoint. Only a complete, consistent
+// traversal can confirm absence. Never continue a scan with a different token.
+export async function findFavorite(id, signal, isCurrent) {
+  const seen = new Set()
+  let total
+  for (let page = 1; ; page++) {
+    if (signal.aborted || !isCurrent()) throw new Error('Session changed')
+    const data = await listFavorites(page, signal, 100)
+    total ??= data.total
+    if (data.total !== total || data.items.some((item) => seen.has(item.id)))
+      throw new Error('Favorites changed during lookup')
+    for (const item of data.items) {
+      if (item.id === id) return item
+      seen.add(item.id)
+    }
+    if (seen.size === total) return null
+  }
+}
+
+export function changeFavorite(id, add, signal) {
+  if (!positive(id) || typeof add !== 'boolean') throw new Error('Invalid favorite change')
+  return api('/locations/' + id + '/favorite', {
+    method: add ? 'PUT' : 'DELETE',
+    signal,
+    redirect: 'error',
+    expectedStatus: 204,
+  })
+}
+
+// The proposed PUT confirms the caller's value only. The average belongs to GET location.
+export async function rateLocation(id, value, signal) {
+  if (!positive(id) || !Number.isInteger(value) || !range(value, 1, 5))
+    throw new Error('Invalid rating')
+  const result = await api('/locations/' + id + '/rating', {
+    method: 'PUT',
+    body: { value },
+    expectedStatus: 200,
+    redirect: 'error',
+    signal,
+  })
+  if (result?.value !== value || Object.keys(result).length !== 1)
+    throw new Error('Unconfirmed rating')
+  return result.value
 }
 
 // Only editable fields may become multipart parts. Identity comes from the JWT.

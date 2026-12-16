@@ -161,9 +161,32 @@ and confirm deletion cascades before live use.
    is unavailable. The formula lives in `engine/app/services/scoring.py` and is documented there.
 
 ### 3.5 Comment → e-mail to the location author
-After committing the comment, Engine calls `app.services.jobs.enqueue_email` for the location
+Proposed flow (the comment endpoints and email trigger are pending). After committing the
+comment, Engine calls `app.services.jobs.enqueue_email` for the location
 author with the commenter, location name and text. The HTTP handler waits for enqueueing only.
 See the [retry and privacy policy](deployment-render.md#email-jobs).
+
+#### Location interaction limits
+
+The [REST proposals](api/openapi.yaml) require server authorization. Client tests and browser
+checks use simulated responses. Live ratings, favourites, comments, image uploads through the
+comment endpoint and author notifications remain unverified.
+
+- Readers and authors can rate another user's location. The API cannot read a previous
+  personal rating. The form starts unselected and shows only the last confirmed value on
+  this visit. The public average is refreshed independently after a successful PUT.
+- A location has a public count but no personal membership flag or single-item lookup.
+  The client searches the caller's favourites in pages of 100 until a match or the end.
+  Incomplete reads, duplicate IDs and changing totals leave membership unknown. Large lists
+  require multiple requests and pagination provides no snapshot across concurrent changes.
+  A successful PUT or DELETE confirms membership only. Refresh the count separately.
+- Comments are publicly readable. Readers and authors can post a title, text and optional
+  image. The proposal does not exclude the location owner. The team still needs to decide
+  whether authors can comment on their own locations. No edit or delete operation exists,
+  even for the commenter or location owner.
+- The client never retries uncertain writes automatically. Recheck favourites or reload
+  the location before another attempt. A comment has no client idempotency key, so a
+  manual resubmission after a lost response could duplicate it.
 
 ### 3.6 Admin PDF report
 Admin `POST /api/reports` → Engine enqueues `tasks.reports.generate_report` and returns `202`
@@ -392,13 +415,13 @@ not automatically replay mutations.
 | R13 | Edit own profile + profile picture | Client + Engine `api/users` | REST (JSON and multipart) | PostgreSQL + uploads | Profile reads implemented. Client forms ready for readers and authors. Server writes pending. |
 | R14 | Authors create locations (all listed fields, lat/lon ranges) | Client + Engine `api/locations` | REST | PostgreSQL `locations` | Model and multipart form implemented. Server endpoint and live upload verification pending. |
 | R15 | Only the author edits/deletes own location | Client + Engine (authorization) | REST | PostgreSQL | Owner controls implemented. Server authorization and writes pending. Clearing every tag awaits agreement on multipart encoding. |
-| R16 | Rate 1–5, favourite, comment on locations | Engine | REST | PostgreSQL | models done, endpoints pending |
+| R16 | Rate 1–5, favourite, comment on locations | Client + Engine | REST | PostgreSQL | Rating UI ready for non-owner readers and authors. No personal rating read is defined. Readers and authors can manage favourites and submit comments. Membership uses the paginated personal list, and counts come from REST. Server endpoints and live verification pending. |
 | R17 | Catch log CRUD, list per location, record catch | Engine `api/catches` | REST | PostgreSQL `catches` | model done, endpoints pending |
 | R18 | Forecast from public weather API by coordinates (temp, wind speed/dir, pressure, 3–5 days) | Engine `services/weather` | HTTPS to Open-Meteo | Redis cache | client + fallback done, endpoint pending |
 | R19 | Favourability score 0–100, category, recommendation | Worker `tasks/forecast` + `services/scoring` | RQ | — | initial formula done |
 | R20 | Timeout + circuit breaker; stale cache fallback | Engine `services/circuit_breaker` | — | Redis | done (unit-tested) |
 | R21 | Follow location; real-time notification on new catch | Engine | Socket.IO room `location:<id>` | PostgreSQL `follows` | model done, event pending |
-| R22 | Comment (title, text, optional image) → e-mail to author | Engine + Worker | RQ, SMTP or Brevo HTTPS | PostgreSQL `comments` | model done, [local Brevo delivery verified](deployment-render.md#local-brevo-verification), comment trigger pending |
+| R22 | Comment (title, text, optional image) → e-mail to author | Client + Engine + Worker | REST, RQ, SMTP or Brevo HTTPS | PostgreSQL `comments` | Public list and multipart form implemented. The proposal allows reader and author submissions. Self-comments remain under review. No edit or delete operation is defined. Server endpoints and the email trigger are pending despite [verified local Brevo delivery](deployment-render.md#local-brevo-verification). |
 | R23 | Author profile page with stats | Engine `api/users` | REST | PostgreSQL (+ cache) | pending |
 | R24 | Admin totals + PDF report (top 5 authors, top species, total catches) | Engine + Worker `tasks/reports` | REST + RQ + Socket.IO | PostgreSQL, `reports` volume | pending |
 | R25 | Redis caches weather, popular locations, top authors with TTL + invalidation | Engine `services/cache` | — | Redis | key/TTL registry done |
