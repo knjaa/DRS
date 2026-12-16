@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import {
   difficulties,
   limits,
@@ -13,6 +13,9 @@ import { Badge, Button, PageState, Pagination } from '../components/Controls.jsx
 import { Field } from '../components/Field.jsx'
 import { ROLES, useAuth } from '../auth/AuthContext.jsx'
 import { LocationManager } from './LocationManager.jsx'
+import { LocationRating } from '../components/LocationRating.jsx'
+import { FavoriteControl, FavoriteList } from '../components/Favorites.jsx'
+import { LocationComments } from '../components/LocationComments.jsx'
 
 function Photo({ item }) {
   const [broken, setBroken] = useState(false)
@@ -30,14 +33,16 @@ function Photo({ item }) {
   )
 }
 
-function Summary({ item }) {
+function Summary({ item, average = item.average_rating, count = item.favorite_count }) {
   return (
     <div className="spot-summary">
       <Badge>{item.water_type}</Badge>
       <Badge>{item.difficulty}</Badge>
-      <span>{item.average_rating === null ? 'Unrated' : item.average_rating + ' / 5'}</span>
       <span>
-        {item.favorite_count} {item.favorite_count === 1 ? 'favorite' : 'favorites'}
+        Average rating <strong>{average === null ? 'Unrated' : average + ' / 5'}</strong>
+      </span>
+      <span>
+        {count} {count === 1 ? 'favorite' : 'favorites'}
       </span>
     </div>
   )
@@ -45,6 +50,11 @@ function Summary({ item }) {
 
 function Details({ item, actions }) {
   const heading = useRef(null)
+  const [average, setAverage] = useState(item.average_rating)
+  const [count, setCount] = useState(item.favorite_count)
+  const { user } = useAuth()
+  const canFavorite = user?.role === ROLES.READER || user?.role === ROLES.AUTHOR
+  const canRate = canFavorite && user.id !== item.author_id
   useEffect(() => {
     heading.current.focus()
   }, [])
@@ -53,7 +63,9 @@ function Details({ item, actions }) {
       <h1 ref={heading} tabIndex={-1}>
         {item.name}
       </h1>
-      <Summary item={item} />
+      <Summary item={item} average={average} count={count} />
+      {canFavorite && <FavoriteControl id={item.id} onCount={setCount} />}
+      {canRate && <LocationRating item={item} onAverage={setAverage} />}
       {actions}
       <Photo key={item.image_url} item={item} />
       <dl className="facts">
@@ -94,11 +106,12 @@ function Details({ item, actions }) {
           )}
         </dd>
       </dl>
+      <LocationComments locationId={item.id} />
     </article>
   )
 }
 
-function Results({ data, query, changePage, region }) {
+function Results({ data, query, changePage, region, remove, busy }) {
   const count = useRef(null)
   useEffect(() => {
     if (document.activeElement === region.current) count.current?.focus()
@@ -121,10 +134,25 @@ function Results({ data, query, changePage, region }) {
             <Photo item={item} />
             <div>
               <h2>
-                <Link to={'/locations/' + item.id + '?' + query}>{item.name}</Link>
+                <Link
+                  to={'/locations/' + item.id + (remove ? '' : '?' + query)}
+                  state={remove ? { favoritesPage: data.page } : null}
+                >
+                  {item.name}
+                </Link>
               </h2>
               <p>{item.target_fish.join(', ')}</p>
               <Summary item={item} />
+              {remove && (
+                <Button
+                  variant="quiet"
+                  disabled={busy}
+                  aria-label={'Remove ' + item.name + ' from favorites'}
+                  onClick={() => remove(item.id)}
+                >
+                  Remove from favorites
+                </Button>
+              )}
             </div>
           </article>
         ))}
@@ -133,6 +161,7 @@ function Results({ data, query, changePage, region }) {
         page={data.page}
         pageSize={data.page_size}
         total={data.total}
+        busy={busy}
         onPageChange={changePage}
       />
     </>
@@ -180,11 +209,16 @@ function LocationRead({ path, children }) {
 
 export function LocationPage() {
   const { user, generation } = useAuth()
+  const from = locationId(useLocation().state?.favoritesPage)
   const id = locationId(useParams().locationId)
   const [params] = useSearchParams()
   return (
     <>
-      <Link to={'/locations?' + locationQuery(params)}>Back to locations</Link>
+      {from && (user?.role === ROLES.READER || user?.role === ROLES.AUTHOR) ? (
+        <Link to={'/favorites?page=' + from}>Back to favorites</Link>
+      ) : (
+        <Link to={'/locations?' + locationQuery(params)}>Back to locations</Link>
+      )}
       {id ? (
         <LocationRead path={'/' + id} key={[id, generation, user?.id, user?.role].join(':')}>
           {(item) =>
@@ -201,6 +235,37 @@ export function LocationPage() {
         <PageState kind="error">Invalid location ID.</PageState>
       )}
     </>
+  )
+}
+
+export function FavoritesPage() {
+  const { user, generation } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const page = locationId(params.get('page')) || 1
+  const region = useRef(null)
+  function changePage(next, replace = false) {
+    region.current.focus()
+    setParams({ page: String(next) }, { replace })
+  }
+  return (
+    <section ref={region} tabIndex={-1} aria-label="Favorite locations">
+      <h1>My favorites</h1>
+      <FavoriteList
+        key={[generation, user.id, user.role, page].join(':')}
+        page={page}
+        changePage={changePage}
+      >
+        {(data, remove, busy) => (
+          <Results
+            data={data}
+            changePage={changePage}
+            region={region}
+            remove={remove}
+            busy={busy}
+          />
+        )}
+      </FavoriteList>
+    </section>
   )
 }
 

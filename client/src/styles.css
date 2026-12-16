@@ -479,7 +479,40 @@ form .button {
   font: inherit;
 }
 
-.location-editor fieldset {
+.location-comments,
+.location-comment {
+  border-top: 1px solid var(--line);
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+}
+.location-comments h2,
+.location-comment h3 {
+  margin: 0 0 0.5rem;
+}
+.location-comment img {
+  max-width: 100%;
+  max-height: 24rem;
+  border-radius: var(--radius);
+}
+.comment-meta {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0;
+}
+.comment-text {
+  white-space: pre-wrap;
+}
+.comment-form {
+  background: var(--shore);
+  padding: 1rem;
+  margin: 1rem 0;
+  border-radius: var(--radius);
+}
+.comment-form .button {
+  width: auto;
+}
+.location-editor fieldset,
+.comment-form fieldset {
   min-width: 0;
   border: 0;
   padding: 0;
@@ -488,13 +521,15 @@ form .button {
 .location-editor .field {
   min-width: 0;
 }
-.location-editor textarea {
+.location-editor textarea,
+.comment-form textarea {
   resize: vertical;
 }
 .location-editor .actions .button {
   width: auto;
 }
-.location-editor legend {
+.location-editor legend,
+.comment-form legend {
   font-size: 1.15rem;
   font-weight: 700;
   margin-bottom: 1rem;
@@ -506,6 +541,87 @@ form .button {
 }
 .spot-detail .actions {
   margin-top: 1.25rem;
+}
+.favorite-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 1rem;
+  color: var(--muted);
+}
+.spot-card .button {
+  margin-top: 1rem;
+}
+.location-rating {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+  display: flex;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.location-rating fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.location-rating legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 0.5rem;
+}
+.rating-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.rating-options label {
+  display: grid;
+  position: relative;
+}
+.rating-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.rating-options span {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--water);
+  border-radius: var(--radius);
+  color: var(--water-dark);
+  font-weight: 600;
+}
+.rating-options input:checked + span {
+  background: var(--deep);
+  color: white;
+  text-decoration: underline;
+}
+.rating-options input:focus-visible + span {
+  outline: 3px solid #f2a33a;
+  outline-offset: 2px;
+}
+.rating-options input:disabled {
+  cursor: not-allowed;
+}
+.location-rating .button {
+  width: auto;
+}
+.location-rating > div,
+.location-rating > p {
+  flex-basis: 100%;
+}
+.location-rating p {
+  margin: 0 0 0.5rem;
 }
 .location-editor {
   overflow-wrap: anywhere;

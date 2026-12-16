@@ -59,7 +59,7 @@ export function AppLayout() {
 }
 
 function Layout({ admin }) {
-  const { notice, dismissNotice, isSessionCurrent, refreshUser } = useAuth()
+  const { notice, dismissNotice, isSessionCurrent, refreshUser, user } = useAuth()
   const [count, setCount] = useState(undefined)
   const [offline, setOffline] = useState(false)
   const feed = useMemo(
@@ -92,6 +92,9 @@ function Layout({ admin }) {
               Home
             </NavLink>
             <NavLink to="/locations">Locations</NavLink>
+            {(user?.role === ROLES.READER || user?.role === ROLES.AUTHOR) && (
+              <NavLink to="/favorites">Favorites</NavLink>
+            )}
             {admin && (
               <>
                 <NavLink to="/admin/role-requests">
