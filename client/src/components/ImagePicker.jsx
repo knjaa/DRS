@@ -5,7 +5,13 @@ const formats = ['image/jpeg', 'image/png', 'image/webp']
 const maxBytes = 5 * 1024 * 1024
 
 // Client checks give immediate feedback. The Engine validates the actual file bytes.
-export function ImagePicker({ label, onChange, required = false, name = 'image' }) {
+export function ImagePicker({
+  label,
+  onChange,
+  required = false,
+  name = 'image',
+  validationError,
+}) {
   const id = useId()
   const input = useRef(null)
   const [preview, setPreview] = useState(null)
@@ -42,12 +48,16 @@ export function ImagePicker({ label, onChange, required = false, name = 'image' 
         name={name}
         required={required}
         accept={formats.join(',')}
-        aria-invalid={!!error}
+        aria-invalid={!!(error || validationError)}
         aria-describedby={id + '-hint'}
         onChange={(e) => select(e.target.files[0] ?? null)}
       />
-      <p id={id + '-hint'} className={error ? 'field-error' : 'field-hint'} aria-live="polite">
-        {error || 'JPEG, PNG or WebP · Up to 5 MiB'}
+      <p
+        id={id + '-hint'}
+        className={error || validationError ? 'field-error' : 'field-hint'}
+        aria-live="polite"
+      >
+        {error || validationError || 'JPEG, PNG or WebP · Up to 5 MiB'}
       </p>
       {(preview || error) && (
         <div className="image-choice">

@@ -347,6 +347,19 @@ use `socket.on`/`socket.off` in an effect, without `connect()` or `disconnect()`
 The guards only decide what is shown. Every endpoint still needs the helpers of §3.10. If an
 action answers 403 although the page allowed it, call `refreshUser()`: the role may have changed.
 
+### 3.12 Fishing location integration status (R14–R15)
+
+The public list and detail screens and the author forms use proposed REST operations.
+Live reads, uploads, ownership enforcement and deletion cascades remain **NOT VERIFIED**.
+Browser checks use simulated Engine responses. The client checks file type and size.
+The Engine must validate image bytes and authorize every write.
+
+Multipart requests send one part per species or tag. Omitting `tags` on PATCH
+preserves existing tags. The editor blocks clearing the last tag until the team
+defines an encoding for an empty list. An empty string would violate the tag schema.
+After an uncertain write, check server state before resubmitting. The client does
+not automatically replay mutations.
+
 ## 4. Failure handling
 
 | Failure | Behaviour |
@@ -364,7 +377,7 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 
 | # | Spec requirement | Owning component | Communication | Data store | Status |
 |---|---|---|---|---|---|
-| R1 | Client is React/Angular SPA (React → Vite) | Client | REST + WebSocket to Engine | — | application shell, routing, login and registration done; feature pages pending |
+| R1 | Client is React/Angular SPA (React → Vite) | Client | REST + WebSocket to Engine | — | Shell, authentication, profile and administration screens implemented. Public location search and details UI ready. Live location reads await listLocations and getLocation. |
 | R2 | Engine is Flask, handles all REST, emits real-time events | Engine | REST, Socket.IO | — | health, diagnostics, authentication, own profile read and system events implemented. Other business operations pending |
 | R3 | Relational DB (PostgreSQL/MySQL, not SQLite) via ORM | Database / Engine | SQLAlchemy + Alembic | PostgreSQL | models + initial migration done |
 | R4 | Redis as cache | Engine → Redis | redis-py | Redis | scaffolded (key registry) |
@@ -377,8 +390,8 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 | R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | Room membership and admin UI implemented. The client refreshes pending requests over REST on `role_request:new` and reconnect. Server event and request endpoints pending. |
 | R12 | Admin lists/deletes users | Client + Engine `api/users` | REST | PostgreSQL | Admin UI ready for pagination and confirmed reader/author deletion. REST endpoints pending. Admin deletion, including self-deletion, stays unavailable pending team agreement. |
 | R13 | Edit own profile + profile picture | Client + Engine `api/users` | REST (JSON and multipart) | PostgreSQL + uploads | Profile reads implemented. Client forms ready for readers and authors. Server writes pending. |
-| R14 | Authors create locations (all listed fields, lat/lon ranges) | Engine `api/locations` | REST | PostgreSQL `locations` | model done, endpoint pending |
-| R15 | Only the author edits/deletes own location | Engine (authorization) | — | — | pending |
+| R14 | Authors create locations (all listed fields, lat/lon ranges) | Client + Engine `api/locations` | REST | PostgreSQL `locations` | Model and multipart form implemented. Server endpoint and live upload verification pending. |
+| R15 | Only the author edits/deletes own location | Client + Engine (authorization) | REST | PostgreSQL | Owner controls implemented. Server authorization and writes pending. Clearing every tag awaits agreement on multipart encoding. |
 | R16 | Rate 1–5, favourite, comment on locations | Engine | REST | PostgreSQL | models done, endpoints pending |
 | R17 | Catch log CRUD, list per location, record catch | Engine `api/catches` | REST | PostgreSQL `catches` | model done, endpoints pending |
 | R18 | Forecast from public weather API by coordinates (temp, wind speed/dir, pressure, 3–5 days) | Engine `services/weather` | HTTPS to Open-Meteo | Redis cache | client + fallback done, endpoint pending |

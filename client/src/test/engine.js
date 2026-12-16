@@ -39,7 +39,8 @@ export function fakeEngine(routes) {
     'fetch',
     vi.fn(async (url, init) => {
       const route = `${init.method} ${url.replace('/api', '')}`
-      requests.push({ route, headers: init.headers, body: init.body && JSON.parse(init.body) })
+      const payload = init.body instanceof FormData ? init.body : init.body && JSON.parse(init.body)
+      requests.push({ route, headers: init.headers, body: payload })
       if (!(route in routes)) throw new Error(`unexpected request: ${route}`)
       const answer = await routes[route]
       if (answer instanceof Error) throw answer
