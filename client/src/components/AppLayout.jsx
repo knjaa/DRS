@@ -91,6 +91,7 @@ function Layout({ admin }) {
             <NavLink to="/" end>
               Home
             </NavLink>
+            <NavLink to="/locations">Locations</NavLink>
             {admin && (
               <>
                 <NavLink to="/admin/role-requests">

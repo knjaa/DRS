@@ -1,20 +1,34 @@
 import { useId } from 'react'
 
 /** Labelled input (or select, when `children` holds options) with its error message. */
-export function Field({ label, hint, error, children, ...control }) {
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  required = true,
+  multiline = false,
+  ...control
+}) {
   const id = useId()
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ')
   const props = {
     ...control,
     id,
-    required: true,
+    required,
     'aria-invalid': Boolean(error),
     'aria-describedby': describedBy || undefined,
   }
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      {children ? <select {...props}>{children}</select> : <input {...props} />}
+      {children ? (
+        <select {...props}>{children}</select>
+      ) : multiline ? (
+        <textarea {...props} />
+      ) : (
+        <input {...props} />
+      )}
       {hint && (
         <p id={`${id}-hint`} className="field-hint">
           {hint}

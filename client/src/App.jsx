@@ -8,6 +8,8 @@ import { RoleRequestsPage } from './pages/RoleRequestsPage.jsx'
 import { UsersPage } from './pages/UsersPage.jsx'
 import { DiagnosticsPage } from './pages/DiagnosticsPage.jsx'
 import { HomePage } from './pages/HomePage.jsx'
+import { LocationsPage, LocationPage } from './pages/LocationsPage.jsx'
+import { NewLocationPage } from './pages/LocationManager.jsx'
 import { LoginPage } from './pages/LoginPage.jsx'
 import { NotFoundPage } from './pages/NotFoundPage.jsx'
 import { RegisterPage } from './pages/RegisterPage.jsx'
@@ -21,6 +23,11 @@ export default function App() {
         <Routes>
           <Route element={<AppLayout />}>
             <Route index element={<HomePage />} />
+            <Route path="locations" element={<LocationsPage />} />
+            <Route element={<RequireAuth roles={[ROLES.AUTHOR]} />}>
+              <Route path="locations/new" element={<NewLocationPage />} />
+            </Route>
+            <Route path="locations/:locationId" element={<LocationPage />} />
             <Route element={<GuestOnly />}>
               <Route path="login" element={<LoginPage />} />
               <Route path="register" element={<RegisterPage />} />

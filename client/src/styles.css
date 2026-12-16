@@ -316,6 +316,86 @@ dialog .actions {
   overflow-wrap: anywhere;
 }
 
+.spot-search,
+.spot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+  max-width: none;
+}
+.spot-search .field {
+  margin: 0;
+  min-width: 0;
+}
+.spot-search .actions {
+  align-self: end;
+}
+.spot-search .field-error {
+  grid-column: 1/-1;
+}
+.spot-card,
+.spot-detail {
+  max-width: none;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.spot-card {
+  padding: 0;
+  overflow: hidden;
+}
+.spot-card > div:last-child {
+  padding: 1.1rem;
+}
+.spot-card h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.spot-summary {
+  display: flex;
+  gap: 0.5rem 0.8rem;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.spot-summary .badge {
+  white-space: normal;
+  text-transform: capitalize;
+}
+.spot-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+}
+.spot-placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--deep);
+  color: white;
+}
+.spot-detail {
+  margin-top: 1rem;
+}
+.spot-detail .spot-photo {
+  max-height: 26rem;
+  object-fit: contain;
+  background: var(--deep);
+  margin-block: 1.5rem;
+  border-radius: var(--radius);
+}
+.spot-detail dd {
+  white-space: pre-wrap;
+}
+@media (max-width: 36rem) {
+  .spot-detail .facts {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .spot-detail dd {
+    margin-bottom: 0.85rem;
+  }
+}
+
 .diagnostics pre,
 .diagnostics li {
   overflow-wrap: anywhere;
@@ -387,6 +467,7 @@ form .button {
 }
 
 .field input,
+.field textarea,
 .field select {
   width: 100%;
   min-height: 2.75rem;
@@ -398,6 +479,37 @@ form .button {
   font: inherit;
 }
 
+.location-editor fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.location-editor .field {
+  min-width: 0;
+}
+.location-editor textarea {
+  resize: vertical;
+}
+.location-editor .actions .button {
+  width: auto;
+}
+.location-editor legend {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-bottom: 1rem;
+}
+.location-editor img {
+  max-width: 100%;
+  max-height: 12rem;
+  border-radius: var(--radius);
+}
+.spot-detail .actions {
+  margin-top: 1.25rem;
+}
+.location-editor {
+  overflow-wrap: anywhere;
+}
 .field [aria-invalid='true'] {
   border-color: var(--error);
 }
