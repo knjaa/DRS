@@ -128,11 +128,8 @@ def test_rest_flow(event, operation, roles, refresh):
     assert refresh in row
     assert event in OPS[operation]["description"]
     assert OPS[operation]["x-roles"] == roles
-    status = SCHEMAS[event]["x-implementation-status"]
-    assert OPS[operation]["x-implementation-status"] == status
-    # listRoleRequests ships in its own change; the role request integration checks the pair.
-    if event != "role_request:new":
-        assert OPS[refresh]["x-implementation-status"] == status
+    for name in (operation, refresh):
+        assert OPS[name]["x-implementation-status"] == SCHEMAS[event]["x-implementation-status"]
     if event in {"role_request:new", "report:ready"}:
         assert OPS[refresh]["x-roles"] == ["admin"]
     if event == "catch:new":
