@@ -28,7 +28,7 @@ SCHEMAS = SPEC["components"]["schemas"]
 OPS = [(path, verb, op) for path, item in SPEC["paths"].items() for verb, op in item.items()]
 LIVE = {"getHealth", "enqueuePing", "getPing"}
 AUTH = {"register", "login", "logout", "getProfile"}
-ROLE_REQUESTS = {"requestAuthor"}
+ROLE_REQUESTS = {"requestAuthor", "myRoleRequests", "listRoleRequests"}
 IMPLEMENTED = LIVE | AUTH | ROLE_REQUESTS
 PUBLIC = LIVE | {
     "register",
