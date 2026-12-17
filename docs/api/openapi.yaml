@@ -388,7 +388,7 @@ paths:
       operationId: "requestAuthor"
       summary: "Request author status"
       description: "Create a pending request for the caller. Notify admins via role_request:new after commit."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []

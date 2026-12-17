@@ -1,4 +1,6 @@
-"""Validate decoded event arguments and exercise only the two implemented emitters."""
+"""Validate decoded event arguments and exercise the two implemented system emitters.
+
+The Engine tests cover the role_request:new emitter against PostgreSQL."""
 
 import json
 import re
@@ -25,6 +27,7 @@ FIELDS = {
     "catch:new": {"catch_id", "location_id", "species", "weight_kg", "length_cm", "caught_on"},
     "report:ready": {"job_id"},
 }
+IMPLEMENTED = {"system:hello", "system:pong", "role_request:new"}
 
 
 def filename(event):
@@ -46,7 +49,7 @@ def test_documented_schema(event):
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
     Draft202012Validator.check_schema(schema)
     assert schema["title"] == event
-    status = "implemented" if event.startswith("system:") else "proposed"
+    status = "implemented" if event in IMPLEMENTED else "proposed"
     assert schema["x-implementation-status"] == status
     assert schema["x-development-only"] == (event == "system:pong")
     assert f"| {event} | {status}" in GUIDE
@@ -125,8 +128,11 @@ def test_rest_flow(event, operation, roles, refresh):
     assert refresh in row
     assert event in OPS[operation]["description"]
     assert OPS[operation]["x-roles"] == roles
-    for name in (operation, refresh):
-        assert OPS[name]["x-implementation-status"] == SCHEMAS[event]["x-implementation-status"]
+    status = SCHEMAS[event]["x-implementation-status"]
+    assert OPS[operation]["x-implementation-status"] == status
+    # listRoleRequests ships in its own change; the role request integration checks the pair.
+    if event != "role_request:new":
+        assert OPS[refresh]["x-implementation-status"] == status
     if event in {"role_request:new", "report:ready"}:
         assert OPS[refresh]["x-roles"] == ["admin"]
     if event == "catch:new":

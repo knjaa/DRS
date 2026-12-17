@@ -46,6 +46,16 @@ class User(db.Model):
 
 class RoleRequest(db.Model):
     __tablename__ = "role_requests"
+    # At most one pending request per user. PostgreSQL stores the enum member names
+    # ('PENDING'), not their values. Decided requests keep the history.
+    __table_args__ = (
+        db.Index(
+            "uq_role_requests_user_pending",
+            "user_id",
+            unique=True,
+            postgresql_where=db.text("status = 'PENDING'"),
+        ),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)

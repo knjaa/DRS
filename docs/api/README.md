@@ -1,8 +1,9 @@
 # DRS REST and Socket.IO contracts
 Dejan
 See [Socket.IO](websocket.md) for connection behavior, room access, delivery limits,
-event examples and [payload schemas](schemas/). The two system events are implemented.
-The three business events are proposals. Only system:pong uses development diagnostics.
+event examples and [payload schemas](schemas/). The two system events and role_request:new
+are implemented. The other two business events are proposals. Only system:pong uses
+development diagnostics.
 
 [openapi.yaml](openapi.yaml) is the English OpenAPI 3.1.0 contract for the Client and Engine.
 Open it with a local OpenAPI 3.1 preview or read the YAML directly. The relative server is
@@ -19,6 +20,7 @@ the Engine. Avoid sending requests from a preview to the demonstration deploymen
 - The implemented account operations are `register`, `login`, `logout` and `getProfile`
   (R5–R8 and the read part of R13). The client uses them through
   [AuthContext](../../client/src/auth/AuthContext.jsx).
+- `requestAuthor` is implemented with its `role_request:new` event (part of R9 and R11).
 - `x-implementation-status: proposed` describes a future operation for review. No other
   business wire contract has recorded team approval yet. Architecture §3 already specifies
   login/logout, role submission and decision, logging a catch, forecast and report flows.
