@@ -507,7 +507,7 @@ paths:
       operationId: "decideRoleRequest"
       summary: "Approve or reject a pending request"
       description: "Require a nonblank reason only for rejection. Atomically update the request and grant author on approval. After commit disconnect sockets for changed roles and enqueue an email with the decision and any reason."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []

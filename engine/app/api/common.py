@@ -8,7 +8,7 @@ Authentication, roles and ownership are in authorization.py.
 import logging
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 import redis
@@ -109,8 +109,12 @@ def register_jwt_error_handlers(jwt: JWTManager) -> None:
 Parser = Callable[[Any], Any]
 
 
-def json_fields(parsers: Mapping[str, Parser]) -> dict[str, Any]:
-    """Parse the request body as an object with exactly the fields in `parsers`, all required."""
+def json_fields(parsers: Mapping[str, Parser], optional: Collection[str] = ()) -> dict[str, Any]:
+    """Parse the request body as an object with exactly the fields in `parsers`.
+
+    Every field is required except those in `optional`; an omitted optional field is absent from
+    the result (an explicit null is passed to its parser like any other value).
+    """
     if request.mimetype != "application/json":
         raise ApiError(
             415, "unsupported_media_type", "Unsupported request media type or image format."
@@ -130,7 +134,8 @@ def json_fields(parsers: Mapping[str, Parser]) -> dict[str, Any]:
             details[name] = ["This field is not allowed."]
         for name, parse in parsers.items():
             if name not in body:
-                details[name] = ["This field is required."]
+                if name not in optional:
+                    details[name] = ["This field is required."]
                 continue
             try:
                 values[name] = parse(body[name])
