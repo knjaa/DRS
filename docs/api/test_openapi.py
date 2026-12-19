@@ -28,6 +28,8 @@ SCHEMAS = SPEC["components"]["schemas"]
 OPS = [(path, verb, op) for path, item in SPEC["paths"].items() for verb, op in item.items()]
 LIVE = {"getHealth", "enqueuePing", "getPing"}
 AUTH = {"register", "login", "logout", "getProfile"}
+ROLE_REQUESTS = {"requestAuthor"}
+IMPLEMENTED = LIVE | AUTH | ROLE_REQUESTS
 PUBLIC = LIVE | {
     "register",
     "login",
@@ -99,7 +101,7 @@ def test_operation(path, verb, op):
     assert op["summary"]
     assert op["description"]
     assert op["tags"]
-    assert op["x-implementation-status"] == ("implemented" if name in LIVE | AUTH else "proposed")
+    assert op["x-implementation-status"] == ("implemented" if name in IMPLEMENTED else "proposed")
     assert op.get("x-development-only", False) == path.startswith("/system/")
     assert op["security"] == ([] if name in PUBLIC else [{"bearerAuth": []}])
     roles = set(op["x-roles"])

@@ -130,7 +130,7 @@ or suppressing delivery during uncertain transitions. Client filtering is only a
 |---|---|---|---|
 | system:hello | implemented | Engine → connecting SID | login, logout (session transitions) |
 | system:pong | implemented, development only | RQ worker via Engine → supplied SID destination | enqueuePing, getPing |
-| role_request:new | proposed | Engine → admins | requestAuthor, listRoleRequests |
+| role_request:new | implemented | Engine → admins | requestAuthor, listRoleRequests |
 | catch:new | proposed | Engine → location:{id} | createCatch, listFollows, listCatches, getRecord |
 | report:ready | proposed | RQ worker via Engine → user:{id} | createReport, getReport |
 
