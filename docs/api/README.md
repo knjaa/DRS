@@ -20,7 +20,8 @@ the Engine. Avoid sending requests from a preview to the demonstration deploymen
 - The implemented account operations are `register`, `login`, `logout` and `getProfile`
   (R5–R8 and the read part of R13). The client uses them through
   [AuthContext](../../client/src/auth/AuthContext.jsx).
-- `requestAuthor` is implemented with its `role_request:new` event (part of R9 and R11).
+- `requestAuthor` with its `role_request:new` event, `myRoleRequests` and `listRoleRequests`
+  are implemented (submission and history parts of R9, R11).
 - `x-implementation-status: proposed` describes a future operation for review. No other
   business wire contract has recorded team approval yet. Architecture §3 already specifies
   login/logout, role submission and decision, logging a catch, forecast and report flows.

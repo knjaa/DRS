@@ -12,14 +12,20 @@ and each sees the other's committed result:
   request.
 
 Real-time notifications are sent only after the commit, never on a rollback or a conflict.
+
+Lists are read with one SQL statement that returns the filtered total together with the
+requested page, so `total` and `items` always come from the same snapshot even while requests
+are being created or decided. Ownership and status filters are part of that statement.
 """
 
 import logging
+import re
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
-from flask import Blueprint, g, jsonify
+from flask import Blueprint, g, jsonify, request
 from psycopg.errors import UniqueViolation
 from sqlalchemy.exc import IntegrityError
 
@@ -36,6 +42,10 @@ register_error_handlers(bp)
 
 PENDING_INDEX = "uq_role_requests_user_pending"
 NEW_REQUEST_EVENT = "role_request:new"
+DEFAULT_PAGE_SIZE = 20
+MAX_PAGE_SIZE = 100
+MAX_PAGE = 2147483647
+_DIGITS = re.compile(r"[1-9][0-9]{0,9}")
 
 
 def _timestamp(value: datetime | None) -> str | None:
@@ -112,3 +122,111 @@ def request_author():
         raise
     _notify_admins(body["id"])
     return jsonify(body), 201
+
+
+# --- query parameters ---------------------------------------------------------------------
+
+
+def _integer(default: int, maximum: int) -> Callable[[str | None], int]:
+    """A decimal integer from 1 to `maximum` without sign, spaces or leading zeros."""
+
+    def parse(value: str | None) -> int:
+        if value is None:
+            return default
+        if not _DIGITS.fullmatch(value) or int(value) > maximum:
+            raise ValueError(f"Must be an integer from 1 to {maximum}.")
+        return int(value)
+
+    return parse
+
+
+def _status(value: str | None) -> RoleRequestStatus | None:
+    if value is None:
+        return None
+    try:
+        return RoleRequestStatus(value)
+    except ValueError:
+        choices = ", ".join(item.value for item in RoleRequestStatus)
+        raise ValueError(f"Must be one of: {choices}.") from None
+
+
+_PAGING = {"page": _integer(1, MAX_PAGE), "page_size": _integer(DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE)}
+
+
+def query_parameters(parsers: Mapping[str, Callable[[str | None], Any]]) -> dict[str, Any]:
+    """Parse exactly the documented query parameters, each at most once (else 422)."""
+    details: dict[str, list[str]] = {}
+    values: dict[str, Any] = {}
+    for name in request.args.keys() - parsers.keys():
+        details[name] = ["This parameter is not allowed."]
+    for name, parse in parsers.items():
+        given = request.args.getlist(name)
+        if len(given) > 1:
+            details[name] = ["Give this parameter at most once."]
+            continue
+        try:
+            values[name] = parse(given[0] if given else None)
+        except ValueError as exc:
+            details[name] = [str(exc)]
+    if details:
+        raise ApiError(
+            422,
+            "validation_error",
+            "Request fields or parameters violate the documented constraints.",
+            details=details,
+        )
+    return values
+
+
+# --- listing ------------------------------------------------------------------------------
+
+
+def _page(condition: sa.ColumnElement[bool], page: int, size: int) -> dict[str, Any]:
+    """`RoleRequestPage` for the rows matching `condition`, newest first, ties by id.
+
+    total LEFT JOIN page ON true: always one row with the total, plus the page's rows if any.
+    """
+    total = (
+        sa.select(sa.func.count().label("total"))
+        .select_from(RoleRequest)
+        .where(condition)
+        .subquery("total")
+    )
+    rows = (
+        sa.select(RoleRequest.__table__)
+        .where(condition)
+        .order_by(RoleRequest.created_at.desc(), RoleRequest.id.desc())
+        .limit(size)
+        .offset((page - 1) * size)
+        .subquery("page")
+    )
+    result = db.session.execute(
+        sa.select(total.c.total, rows)
+        .select_from(total.outerjoin(rows, sa.true()))
+        .order_by(rows.c.created_at.desc(), rows.c.id.desc())
+    ).all()
+    return {
+        "items": [role_request_body(row) for row in result if row.id is not None],
+        "page": page,
+        "page_size": size,
+        "total": result[0].total,
+    }
+
+
+@bp.get("")
+@roles_required(Role.ADMIN)
+def list_role_requests():
+    """listRoleRequests: every request, optionally only those in one status."""
+    params = query_parameters({**_PAGING, "status": _status})
+    status = params["status"]
+    condition = sa.true() if status is None else RoleRequest.status == status
+    return jsonify(_page(condition, params["page"], params["page_size"]))
+
+
+@bp.get("/me")
+@roles_required(Role.READER, Role.AUTHOR)
+def my_role_requests():
+    """myRoleRequests: the caller's own requests only (the owner filter is in the SQL)."""
+    params = query_parameters(_PAGING)
+    condition = RoleRequest.user_id == g.identity.user_id
+    return jsonify(_page(condition, params["page"], params["page_size"]))

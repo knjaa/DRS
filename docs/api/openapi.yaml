@@ -434,7 +434,7 @@ paths:
       operationId: "listRoleRequests"
       summary: "List author requests"
       description: "Newest requests first. Filter by decision state."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -471,7 +471,7 @@ paths:
       operationId: "myRoleRequests"
       summary: "List my author requests"
       description: "Return only the caller’s requests, newest first."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
