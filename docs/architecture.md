@@ -120,18 +120,24 @@ establish that a proposed route or event exists.
 ### 3.2 Author role request (real-time + e-mail)
 
 The React screens use the agreed contracts. Submission (`POST /api/role-requests`), the
-`role_request:new` event and the request lists (`GET /api/role-requests/me` for readers and
-authors, `GET /api/role-requests` for admins) are implemented. The decision, its email trigger
-and the admin user endpoints are pending. Client tests with simulated responses do not verify
-live delivery.
+`role_request:new` event, the request lists (`GET /api/role-requests/me` for readers and
+authors, `GET /api/role-requests` for admins), the decision (`PATCH /api/role-requests/<id>`)
+and its email trigger are implemented. The admin user endpoints are pending. Client tests with
+simulated responses do not verify live delivery.
 
-Submission locks the applicant's `users` row (`SELECT ... FOR UPDATE`), checks the current
-role under that lock, inserts the row and commits; the partial unique index
-`uq_role_requests_user_pending` allows one pending request per user. Every writer of a user's
-requests or role takes the same lock first, so a submission queued behind an approval sees
-the new role and is refused (`engine/app/api/role_requests.py`). Lists are newest first with
-ties by id; filters and the owner check are in SQL, and the total and the page come from one
-statement.
+Every writer of a user's requests or role locks the applicant's `users` row first
+(`SELECT ... FOR UPDATE`) and the request row second (`engine/app/api/role_requests.py`):
+
+- Submission checks the current role under that lock, inserts the row and commits; the partial
+  unique index `uq_role_requests_user_pending` allows one pending request per user, and a
+  submission queued behind an approval sees the new role and is refused.
+- The decision accepts only a pending request (otherwise 409), sets `decided_at` in UTC and, on
+  approval, changes the reader's role to author in the same transaction (an admin is never
+  lowered). After the commit it queues the email and, when the role changed, calls
+  `disconnect_user_sockets`; each side effect is attempted on its own and a failure is logged
+  without personal data while the response reports the committed decision.
+- Lists are newest first with ties by id; filters and the owner check are in SQL, and the
+  total and the page come from one statement.
 
 1. Reader `POST /api/role-requests` → row in `role_requests` (status `pending`).
 2. Engine emits `role_request:new` to Socket.IO room `admins` → admin dashboard updates live.
@@ -418,8 +424,8 @@ not automatically replay mutations.
 | R6 | 3 failed logins → 15 min lockout (TTL key) | Engine `services/auth_guard` | — | Redis | done (tested, including parallel attempts); the client shows a countdown from `Retry-After` |
 | R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | done (tested): endpoint, blocklist for REST and Socket.IO, socket re-authorisation, client logout |
 | R8 | Registration with full profile; default role *reader* | Engine `api/auth` | REST | PostgreSQL `users` | done (tested): backend and registration page |
-| R9 | Request author role; admin approves/rejects with reason | Client + Engine `api/role_requests` | REST | PostgreSQL `role_requests` | Reader and administrator UI ready. Submission (`requestAuthor`, one pending request per user), personal history (`myRoleRequests`) and the admin list (`listRoleRequests`) implemented. The decision pending. The admin list identifies applicants by user ID. |
-| R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP or Brevo HTTPS | — | [local Brevo delivery verified](deployment-render.md#local-brevo-verification), role decision trigger pending |
+| R9 | Request author role; admin approves/rejects with reason | Client + Engine `api/role_requests` | REST | PostgreSQL `role_requests` | Engine endpoints implemented and tested: submission (one pending request per user), personal history, admin list and decision (reason required on rejection, role change in the same transaction). Reader and administrator UI ready. The admin list identifies applicants by user ID. |
+| R10 | E-mail on role decision | Worker `tasks/email` | RQ via Redis, SMTP or Brevo HTTPS | — | Role decision trigger implemented: `decideRoleRequest` queues the job after commit (tested against a fake Redis queue). [Local Brevo delivery verified](deployment-render.md#local-brevo-verification) separately. |
 | R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | Room membership, admin UI, the `role_request:new` event (after commit, admins only) and the REST list the client refreshes on the event and on reconnect (`listRoleRequests`) implemented. |
 | R12 | Admin lists/deletes users | Client + Engine `api/users` | REST | PostgreSQL | Admin UI ready for pagination and confirmed reader/author deletion. REST endpoints pending. Admin deletion, including self-deletion, stays unavailable pending team agreement. |
 | R13 | Edit own profile + profile picture | Client + Engine `api/users` | REST (JSON and multipart) | PostgreSQL + uploads | Profile reads implemented. Client forms ready for readers and authors. Server writes pending. |

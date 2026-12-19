@@ -28,7 +28,7 @@ SCHEMAS = SPEC["components"]["schemas"]
 OPS = [(path, verb, op) for path, item in SPEC["paths"].items() for verb, op in item.items()]
 LIVE = {"getHealth", "enqueuePing", "getPing"}
 AUTH = {"register", "login", "logout", "getProfile"}
-ROLE_REQUESTS = {"requestAuthor", "myRoleRequests", "listRoleRequests"}
+ROLE_REQUESTS = {"requestAuthor", "myRoleRequests", "listRoleRequests", "decideRoleRequest"}
 IMPLEMENTED = LIVE | AUTH | ROLE_REQUESTS
 PUBLIC = LIVE | {
     "register",
@@ -280,7 +280,7 @@ def engine(monkeypatch):
 
 def test_registered_routes(engine):
     actual = {
-        (re.sub(r"<(\w+)>", r"{\1}", rule.rule), verb.lower())
+        (re.sub(r"<(?:\w+:)?(\w+)>", r"{\1}", rule.rule), verb.lower())
         for rule in engine.url_map.iter_rules()
         if rule.rule.startswith("/api/")
         for verb in rule.methods - {"OPTIONS", "HEAD"}
