@@ -105,7 +105,7 @@ function validLocations(result, page, size) {
   )
 }
 
-// Both public reads are proposed. Never attach a session token to them.
+// Never attach a session token to public location reads.
 export async function readLocations(path, signal) {
   const result = await api('/locations' + path, {
     auth: false,
@@ -224,8 +224,7 @@ export function locationChanges(form, previous, file) {
         .filter(Boolean)
       if (!value.length) {
         if (key === 'target_fish') errors[key] = 'Enter at least one species.'
-        else if (before?.length)
-          errors[key] = 'Clearing all tags is not supported yet. Keep at least one tag.'
+        else if (before?.length) changes.tags = []
         continue
       }
     } else if (!raw) {
@@ -263,6 +262,7 @@ export async function saveLocation(owner, previous, changes, file, signal) {
   for (const key of Object.keys(locationFields)) {
     if (!Object.hasOwn(changes, key)) continue
     const value = changes[key]
+    if (key === 'tags' && previous && value.length === 0) body.append('clear_tags', 'true')
     for (const part of Array.isArray(value) ? value : [value])
       body.append(key, typeof part === 'number' ? decimal(part) : part)
   }

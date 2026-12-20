@@ -175,16 +175,21 @@ it('sends only changed fields, preserves commas and confirms the server result',
     ['target_fish', 'pike'],
   ])
 })
-it('rejects empty patches and ambiguous tag clearing and permits cancellation', async () => {
+it('rejects empty patches and permits cancellation', async () => {
   const { user, engine } = await editor()
   await user.click(screen.getByText('Save changes'))
   expect(screen.getByRole('alert')).toHaveTextContent(/Change at least/)
-  fill('Tags', '')
-  await user.click(screen.getByText('Save changes'))
-  expect(screen.getByText(/Clearing all tags/)).toBeVisible()
   await user.click(screen.getByText('Cancel'))
   expect(await screen.findByText('Edit location')).toBeVisible()
   expect(engine.calls(edit)).toHaveLength(0)
+})
+it('clears the last tags explicitly and checks the saved list', async () => {
+  const { user, engine } = await editor()
+  fill('Tags', '')
+  engine.routes[edit] = { body: { ...item, tags: [] } }
+  await user.click(screen.getByText('Save changes'))
+  expect(await screen.findByText('Location updated.')).toBeVisible()
+  expect([...engine.calls(edit)[0].body.entries()]).toEqual([['clear_tags', 'true']])
 })
 it('does not confirm an image replacement with an unchanged image URL', async () => {
   const { user, engine } = await editor()

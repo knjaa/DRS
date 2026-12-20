@@ -101,3 +101,15 @@ class Catch(db.Model):
     caught_on = db.Column(db.Date, nullable=False)
     image_url = db.Column(db.String(500))
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class LocationImage(db.Model):
+    """Proof of upload. Keep the record after a location disappears until cleanup succeeds."""
+
+    __tablename__ = "location_images"
+
+    url = db.Column(db.String(500), primary_key=True)
+    asset_id = db.Column(db.String(80), nullable=False)
+    backend = db.Column(db.String(20), nullable=False)
+    account = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)

@@ -29,7 +29,8 @@ OPS = [(path, verb, op) for path, item in SPEC["paths"].items() for verb, op in 
 LIVE = {"getHealth", "enqueuePing", "getPing"}
 AUTH = {"register", "login", "logout", "getProfile"}
 ROLE_REQUESTS = {"requestAuthor", "myRoleRequests", "listRoleRequests", "decideRoleRequest"}
-IMPLEMENTED = LIVE | AUTH | ROLE_REQUESTS
+LOCATIONS = {"listLocations", "getLocation", "createLocation", "updateLocation", "deleteLocation"}
+IMPLEMENTED = LIVE | AUTH | ROLE_REQUESTS | LOCATIONS
 PUBLIC = LIVE | {
     "register",
     "login",

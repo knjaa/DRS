@@ -28,7 +28,10 @@ The application runs locally with Docker Compose and has a cloud demonstration d
   migration, Redis and worker registration state. Socket.IO supports guest and authenticated
   connections. The local `POST /api/system/ping` diagnostic exercises the REST → RQ →
   Socket.IO round trip. Keep diagnostics disabled in production.
-- **Still in development.** Profile editing, role requests, user administration, locations,
+- **Fishing locations (R14 and R15).** Anyone can browse, filter and open locations at
+  `/#/locations`. Authors can publish at `/#/locations/new` and manage their own locations
+  from the detail page. Apply migrations before use. See [image handling](docs/architecture.md#312-fishing-location-integration-status-r14r15).
+- **Still in development.** Profile editing, user administration,
   ratings, follows, catches, comments, forecasts and PDF reports have proposed contracts.
   The weather client, circuit breaker, stale-cache fallback and initial scoring logic have
   unit tests. See [feature status by requirement](docs/architecture.md#5-requirement--component-map)
