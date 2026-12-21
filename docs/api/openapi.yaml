@@ -220,7 +220,7 @@ paths:
       operationId: "updateProfile"
       summary: "Edit my profile"
       description: "Edit only the caller’s personal fields. Reject role changes and future or current birth dates. Refresh cached author details."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -277,7 +277,7 @@ paths:
       operationId: "replaceAvatar"
       summary: "Upload my profile picture"
       description: "Replace only the caller’s avatar using validated file bytes and a server-generated storage key."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []

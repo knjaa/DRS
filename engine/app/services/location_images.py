@@ -1,4 +1,5 @@
-"""Location uploads. Never infer permission to destroy a file from a public URL."""
+"""Uploaded images (locations, avatars, catches, comments). Never infer permission to destroy a
+file from a public URL: only images recorded here at upload time are ever deleted."""
 
 import logging
 from pathlib import Path
@@ -43,7 +44,8 @@ def upload(data, content_type):
     return stored.url
 
 
-def _referenced(url):
+def referenced(url):
+    """True while any location, avatar, catch or comment still points at `url`."""
     columns = (Location.image_url, User.avatar_url, Catch.image_url, Comment.image_url)
     return db.session.scalar(sa.select(sa.or_(*(sa.exists().where(c == url) for c in columns))))
 
@@ -54,7 +56,7 @@ def cleanup(url):
         return
     try:
         image = db.session.get(LocationImage, url)
-        if not image or (image.backend, image.account) != _provider() or _referenced(url):
+        if not image or (image.backend, image.account) != _provider() or referenced(url):
             return
         asset_id = image.asset_id
         db.session.rollback()  # release the read transaction before remote I/O
