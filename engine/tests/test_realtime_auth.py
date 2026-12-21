@@ -7,6 +7,7 @@ import fakeredis
 import jwt as pyjwt
 import pytest
 import redis
+import sqlalchemy as sa
 from flask_jwt_extended import create_access_token, create_refresh_token, decode_token, jwt_required
 from sqlalchemy.exc import OperationalError
 
@@ -506,6 +507,28 @@ def test_supervisor_ends_with_the_connection(app, monkeypatch):
     assert not finished.wait(0.2)
     client.disconnect()
     assert finished.wait(5)
+
+
+def test_teardown_joins_supervisors_before_database_disposal(app, monkeypatch):
+    tasks = []
+    start = socketio.start_background_task
+
+    def record_task(target, *args):
+        task = start(target, *args)
+        tasks.append(task)
+        return task
+
+    monkeypatch.setattr(socketio, "start_background_task", record_task)
+    client = connect(app, token_for(app, add_user(app)))
+    assert client.is_connected()
+    (supervisor,) = tasks
+
+    def check_stopped(_engine):
+        assert not supervisor.is_alive()
+
+    # Leave the socket open so fixture cleanup must stop its supervisor.
+    with app.app_context():
+        sa.event.listen(db.engine, "engine_disposed", check_stopped)
 
 
 # --- connections that stay pending (the connect handler is slow to finish) ----------------
