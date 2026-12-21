@@ -16,6 +16,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         '/api': engine,
+        '/uploads': engine,
         '/socket.io': { target: engine, ws: true },
       },
     },

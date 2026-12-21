@@ -3,6 +3,10 @@ server {
     root /usr/share/nginx/html;
     client_max_body_size 10m;
 
+    location /uploads/ {
+        proxy_pass http://${ENGINE_UPSTREAM};
+    }
+
     location /api/ {
         proxy_pass http://${ENGINE_UPSTREAM};
         proxy_set_header Host $host;

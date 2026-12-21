@@ -216,7 +216,20 @@ business endpoints or database cleanup.
 
 ### Integrating images
 
-The following writes are [proposed contracts](api/openapi.yaml). Authenticate the caller
+Location writes are implemented in [the Engine](../engine/app/api/locations.py).
+Migration `67a20d356b9c` adds `location_images`. Each successful upload records the
+provider, account or local directory, asset ID and URL before the location write.
+On replacement or deletion the Engine checks for remaining references after commit.
+It also checks a new image after rollback. Only recorded assets for the configured
+provider and account are eligible for deletion. Local files are served through
+`/uploads/<asset_id>` while a location references them.
+
+Failed cleanup leaves records for manual review. Check for in-flight writes and references
+in locations, comments, catches and user profiles before reconciling orphan records.
+For ambiguous uploads inspect the logged asset ID and provider state. No worker sweeps
+orphans automatically. Legacy URL-only images remain untouched.
+
+The following policy also covers [proposed writes](api/openapi.yaml). Authenticate the caller
 and check current roles and ownership in PostgreSQL before accepting a multipart image.
 Derive owner fields from the authenticated user. Never accept client-supplied storage IDs,
 URLs or destination filenames.
@@ -232,7 +245,7 @@ URLs or destination filenames.
    bounded file bytes. Keep the current image when a PATCH omits the image part.
    Return the stored URL to the client. Keep the backend, provider account reference
    and `StoredImage.asset_id` with the owning record. This field holds the Cloudinary
-   **public ID** or the local filename. Current models store only URLs.
+   **public ID** or the local filename. Profiles, catches and comments still store URLs only.
 2. Upload the new file before replacing the reference. In a short database transaction,
    recheck ownership and compare the previous ID to prevent concurrent lost updates.
    Commit the new reference and a durable cleanup record for the old file together.
@@ -248,7 +261,7 @@ URLs or destination filenames.
    a grace period. Flag unknown ownership, collisions and legacy URL-only records for
    review. A URL or the `drs/` prefix alone cannot prove ownership.
 
-**Team approval required** for the schema and migration, legacy asset mapping, endpoint
+**Team approval required** before rollout for the schema and migration, legacy asset mapping, endpoint
 and removal semantics, durable cleanup processing and orphan retention policy.
 Keep secrets, signed requests, private image data and raw provider responses out of logs.
 

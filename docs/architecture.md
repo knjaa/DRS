@@ -72,7 +72,7 @@ flowchart LR
 | Users, roles, profile data, password hashes | Engine | PostgreSQL `users` | permanent |
 | Author role requests (+ rejection reason) | Engine | PostgreSQL `role_requests` | permanent |
 | Locations, ratings, favourites, follows, comments, catches | Engine | PostgreSQL | permanent |
-| Images (profile, location, catch, comment) | Engine | `/data/uploads` on the development Compose volume by default. Cloudinary when configured. Models store URLs only. [Asset ownership and cleanup proposal](deployment-render.md#integrating-images) | Until replacement or deletion |
+| Images (profile, location, catch, comment) | Engine | `/data/uploads` on the development Compose volume by default. Cloudinary when configured. Location uploads also retain provider IDs. [Asset ownership and cleanup](deployment-render.md#integrating-images) | Until replacement or deletion |
 | Failed-login counter | Engine | Redis `auth:fail:<email>` | TTL 15 min |
 | Login lockout | Engine | Redis `auth:lock:<email>` | TTL 15 min |
 | Revoked JWTs | Engine | Redis `jwt:blocklist:<jti>` | TTL = remaining token lifetime |
@@ -218,7 +218,7 @@ TTL on every key (no unbounded cache) **plus** explicit delete on writes:
 | location created / updated / deleted | `cache:locations:popular`, `cache:authors:top` |
 | new / changed rating | `cache:locations:popular`, `cache:authors:top` |
 | favourite added / removed | `cache:locations:popular` |
-| location coordinates changed | `wx:<old lat>:<old lon>` |
+| location coordinates changed or location deleted | `wx:<old lat>:<old lon>`, `wx:last:<old lat>:<old lon>` |
 
 All key names and TTLs are centralised in `engine/app/services/cache.py`.
 
@@ -388,16 +388,22 @@ action answers 403 although the page allowed it, call `refreshUser()`: the role 
 
 ### 3.12 Fishing location integration status (R14–R15)
 
-The public list and detail screens and the author forms use proposed REST operations.
-Live reads, uploads, ownership enforcement and deletion cascades remain **NOT VERIFIED**.
-Browser checks use simulated Engine responses. The client checks file type and size.
-The Engine must validate image bytes and authorize every write.
+The Engine exposes public list and detail reads under `/api/locations`. Filters combine
+with AND. The default 20-item first page sorted by popularity without filters uses the
+10-minute Redis cache. Other reads query PostgreSQL directly.
 
-Multipart requests send one part per species or tag. Omitting `tags` on PATCH
-preserves existing tags. The editor blocks clearing the last tag until the team
-defines an encoding for an empty list. An empty string would violate the tag schema.
-After an uncertain write, check server state before resubmitting. The client does
-not automatically replay mutations.
+Only authors can publish. Only the owning author can edit or delete a location. The
+Engine validates multipart fields and image bytes. It checks ownership before accepting
+an edit, then locks and rechecks the current author and location after upload. A conflicting
+photo replacement during upload returns 409. PostgreSQL cascades deletion to dependent
+rows. See [image storage and cleanup](deployment-render.md#integrating-images).
+
+Send one part per species or tag. PATCH preserves omitted fields, including the image.
+To remove the last tag, the editor sends `clear_tags=true` without `tags`. The Engine
+rejects both fields together. After an uncertain write, reload before resubmitting.
+Browser tests simulate Engine responses. API tests use PostgreSQL and local files.
+A local check exercised the client API through Vite against Flask and a migrated PostgreSQL
+database using fake Redis. Live cloud behavior still needs verification.
 
 ## 4. Failure handling
 
@@ -416,10 +422,10 @@ not automatically replay mutations.
 
 | # | Spec requirement | Owning component | Communication | Data store | Status |
 |---|---|---|---|---|---|
-| R1 | Client is React/Angular SPA (React → Vite) | Client | REST + WebSocket to Engine | — | Shell, authentication, profile and administration screens implemented. Public location search and details UI ready. Live location reads await listLocations and getLocation. |
-| R2 | Engine is Flask, handles all REST, emits real-time events | Engine | REST, Socket.IO | — | health, diagnostics, authentication, own profile read and system events implemented. Other business operations pending |
+| R1 | Client is React/Angular SPA (React → Vite) | Client | REST + WebSocket to Engine | — | Shell, authentication, profile and administration screens implemented. Location list, details and author forms implemented. |
+| R2 | Engine is Flask, handles all REST, emits real-time events | Engine | REST, Socket.IO | — | health, diagnostics, authentication, own profile read, author requests, location CRUD and system events implemented. Other business operations pending |
 | R3 | Relational DB (PostgreSQL/MySQL, not SQLite) via ORM | Database / Engine | SQLAlchemy + Alembic | PostgreSQL | models + initial migration done |
-| R4 | Redis as cache | Engine → Redis | redis-py | Redis | scaffolded (key registry) |
+| R4 | Redis as cache | Engine → Redis | redis-py | Redis | Popular locations cached with a 10-minute TTL and write invalidation. |
 | R5 | Login with email + password, JWT | Engine `api/auth` | REST | PostgreSQL, Redis | done (tested): backend and client session (§3.11) |
 | R6 | 3 failed logins → 15 min lockout (TTL key) | Engine `services/auth_guard` | — | Redis | done (tested, including parallel attempts); the client shows a countdown from `Retry-After` |
 | R7 | Logout via JWT blocklist until expiry | Engine | REST | Redis | done (tested): endpoint, blocklist for REST and Socket.IO, socket re-authorisation, client logout |
@@ -429,8 +435,8 @@ not automatically replay mutations.
 | R11 | Admin sees role requests in real time | Engine → Client | Socket.IO room `admins` | — | Room membership, admin UI, the `role_request:new` event (after commit, admins only) and the REST list the client refreshes on the event and on reconnect (`listRoleRequests`) implemented. |
 | R12 | Admin lists/deletes users | Client + Engine `api/users` | REST | PostgreSQL | Admin UI ready for pagination and confirmed reader/author deletion. REST endpoints pending. Admin deletion, including self-deletion, stays unavailable pending team agreement. |
 | R13 | Edit own profile + profile picture | Client + Engine `api/users` | REST (JSON and multipart) | PostgreSQL + uploads | Profile reads implemented. Client forms ready for readers and authors. Server writes pending. |
-| R14 | Authors create locations (all listed fields, lat/lon ranges) | Client + Engine `api/locations` | REST | PostgreSQL `locations` | Model and multipart form implemented. Server endpoint and live upload verification pending. |
-| R15 | Only the author edits/deletes own location | Client + Engine (authorization) | REST | PostgreSQL | Owner controls implemented. Server authorization and writes pending. Clearing every tag awaits agreement on multipart encoding. |
+| R14 | Authors create locations (all listed fields, lat/lon ranges) | Client + Engine `api/locations` | REST | PostgreSQL `locations` | Public reads and filters implemented. Authors can publish locations with validated images. |
+| R15 | Only the author edits/deletes own location | Client + Engine (authorization) | REST | PostgreSQL | Owner-only PATCH and DELETE implemented with image replacement and database cascades. |
 | R16 | Rate 1–5, favourite, comment on locations | Client + Engine | REST | PostgreSQL | Rating UI ready for non-owner readers and authors. No personal rating read is defined. Readers and authors can manage favourites and submit comments. Membership uses the paginated personal list, and counts come from REST. Server endpoints and live verification pending. |
 | R17 | Catch log CRUD, list per location, record catch | Engine `api/catches` | REST | PostgreSQL `catches` | model done, endpoints pending |
 | R18 | Forecast from public weather API by coordinates (temp, wind speed/dir, pressure, 3–5 days) | Engine `services/weather` | HTTPS to Open-Meteo | Redis cache | client + fallback done, endpoint pending |
@@ -440,7 +446,7 @@ not automatically replay mutations.
 | R22 | Comment (title, text, optional image) → e-mail to author | Client + Engine + Worker | REST, RQ, SMTP or Brevo HTTPS | PostgreSQL `comments` | Public list and multipart form implemented. The proposal allows reader and author submissions. Self-comments remain under review. No edit or delete operation is defined. Server endpoints and the email trigger are pending despite [verified local Brevo delivery](deployment-render.md#local-brevo-verification). |
 | R23 | Author profile page with stats | Engine `api/users` | REST | PostgreSQL (+ cache) | pending |
 | R24 | Admin totals + PDF report (top 5 authors, top species, total catches) | Engine + Worker `tasks/reports` | REST + RQ + Socket.IO | PostgreSQL, `reports` volume | pending |
-| R25 | Redis caches weather, popular locations, top authors with TTL + invalidation | Engine `services/cache` | — | Redis | key/TTL registry done |
+| R25 | Redis caches weather, popular locations, top authors with TTL + invalidation | Engine `services/cache` | — | Redis | key/TTL registry and popular first page cache implemented |
 | R26 | Separate processes for scoring, PDF, e-mail | Worker | RQ over Redis | Redis | local diagnostic job tested. Production worker registration verified, job execution NOT VERIFIED |
 | R27 | Dockerise all components | `docker-compose.yml`, Dockerfiles | — | — | done |
 | R28 | Run across multiple machines | Stateless Engine + Redis message queue; configurable hosts via env | — | — | design ready; documented in README |
@@ -516,7 +522,7 @@ requires a matching account response before reporting success. An interrupted re
 may have reached the server, so reload the account before retrying.
 See [verification limits](deployment-render.md#verification-status) for cloud follow-up.
 
-Everything marked *pending* in §5, in a suggested order: locations/ratings/favourites/
-comments (R14–R16, R22) → catches + follow notifications (R17, R21) → role requests + admin
-(R9–R12) → forecast endpoint + UI (R18–R20) → author profile + caches (R23, R25) →
+Everything marked *pending* in §5, in a suggested order: ratings/favourites/
+comments (R16, R22) → catches + follow notifications (R17, R21) → user administration
+(R12) → forecast endpoint + UI (R18–R20) → author profile + caches (R23, R25) →
 PDF reports (R24) → validation polish and seed data for the defense.

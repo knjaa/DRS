@@ -138,6 +138,10 @@ def validate_image(data: bytes, content_type: str, max_bytes: int) -> str:
     return ALLOWED_TYPES[declared]
 
 
+def is_local_asset(asset_id: str) -> bool:
+    return isinstance(asset_id, str) and _LOCAL_ASSET_ID.fullmatch(asset_id) is not None
+
+
 class LocalStorage:
     """Files under `root`, served later by the Engine at `url_prefix/<asset_id>`."""
 
@@ -156,7 +160,7 @@ class LocalStorage:
         return StoredImage(asset_id, f"{self.url_prefix}/{asset_id}")
 
     def delete(self, asset_id: str) -> bool:
-        if not isinstance(asset_id, str) or not _LOCAL_ASSET_ID.fullmatch(asset_id):
+        if not is_local_asset(asset_id):
             raise ImageValidationError("invalid asset id")
         try:
             (self.root / asset_id).unlink()

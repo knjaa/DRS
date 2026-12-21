@@ -567,8 +567,8 @@ paths:
       tags: ["Locations"]
       operationId: "listLocations"
       summary: "Browse and search locations"
-      description: "Combine filters with AND. Species matches target fish. Cache the popular ranking for 10 minutes. Unrated locations sort last by rating."
-      x-implementation-status: "proposed"
+      description: "Combine filters with AND. Species matches target fish. Cache the first unfiltered popular page of 20 for 10 minutes. Unrated locations sort last by rating."
+      x-implementation-status: "implemented"
       security: []
       x-roles: []
       parameters:
@@ -618,7 +618,7 @@ paths:
       operationId: "createLocation"
       summary: "Publish a location"
       description: "Take author_id from the caller. Include at least one species and an image. Invalidate popular locations and top authors after commit."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -698,7 +698,7 @@ paths:
       operationId: "getLocation"
       summary: "Read a location"
       description: "Return the published location and rating summary."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security: []
       x-roles: []
       parameters:
@@ -738,7 +738,7 @@ paths:
       operationId: "updateLocation"
       summary: "Edit my location"
       description: "Require author_id equal to the caller. Replace supplied fields only. Evict old weather data when coordinates change. Invalidate popular locations and top authors after commit."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -776,6 +776,20 @@ paths:
         "401": {"$ref":"#/components/responses/Error401"}
         "403": {"$ref":"#/components/responses/Error403"}
         "404": {"$ref":"#/components/responses/Error404"}
+        "409":
+          description: "Location image changed during upload."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {"$ref":"#/components/schemas/Error"}
+                  -
+                    properties:
+                      code:
+                        const: "conflict"
+              example:
+                error: "Location image changed during upload."
+                code: "conflict"
         "413": {"$ref":"#/components/responses/Error413"}
         "415": {"$ref":"#/components/responses/Error415"}
         "422": {"$ref":"#/components/responses/Error422"}
@@ -801,7 +815,7 @@ paths:
       operationId: "deleteLocation"
       summary: "Remove my location"
       description: "Require author_id equal to the caller. Cascade to related records including catches. Invalidate popular locations and top authors after commit."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -2487,6 +2501,12 @@ components:
             minLength: 1
           minItems: 0
         image: {"$ref":"#/components/schemas/ImagePart"}
+        clear_tags:
+          type: "boolean"
+          const: true
+          description: "Send true to remove every tag. Omit both fields to keep existing tags."
+      not:
+        required: ["tags","clear_tags"]
       minProperties: 1
     Location:
       type: "object"

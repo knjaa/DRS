@@ -23,6 +23,9 @@ the Engine. Avoid sending requests from a preview to the demonstration deploymen
 - The author role request operations `requestAuthor` (with its `role_request:new` event),
   `myRoleRequests`, `listRoleRequests` and `decideRoleRequest` (with its decision e-mail job)
   are implemented (R9-R11).
+- The Engine implements `listLocations`, `getLocation`, `createLocation`, `updateLocation`
+  and `deleteLocation` (R14 and R15). For PATCH, omit `tags` to keep them, send repeated
+  `tags` parts to replace them or send only `clear_tags=true` to clear them.
 - `x-implementation-status: proposed` describes a future operation for review. No other
   business wire contract has recorded team approval yet. Architecture §3 already specifies
   login/logout, role submission and decision, logging a catch, forecast and report flows.
@@ -134,7 +137,7 @@ across replicas. Keep the separate local integration smoke test.
   for size, MIME type, signature and decoded image checks (D19).
   Append one text part per species or tag. Send numbers as decimal text using a dot.
   Resolve returned root-relative image paths against the Engine origin. Cloudinary returns
-  HTTPS URLs. Actual local file serving remains pending. The schema checks URL shape,
+  HTTPS URLs. Vite and nginx proxy local `/uploads/` requests to the Engine. The schema checks URL shape,
   not reachability or trust. Validate uploads independently of the example filenames.
 - A successful mutation commits before notifications. Invalidate dependent rankings after
   location, rating, favorite or cascading account changes (architecture §3.7). Recompute
@@ -191,8 +194,7 @@ It does not mark any feature complete.
 ## Open decisions for review
 
 The table mixes existing constraints with open decisions for proposed operations.
-Keep implemented behavior until a reviewed change supersedes it. Agree on how
-to clear all tags in multipart PATCH (omission preserves the old value), how a changed
+Keep implemented behavior until a reviewed change supersedes it. Agree on how a changed
 email affects active sessions, and how to handle a committed write if a subsequent
 notification or session refresh fails. Public catch reads and follower-only alerts
 have different audiences. Confirm whether publishing user IDs there is appropriate.
