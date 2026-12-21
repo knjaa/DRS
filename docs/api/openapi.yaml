@@ -836,7 +836,7 @@ paths:
       operationId: "rateLocation"
       summary: "Set my rating"
       description: "Upsert one rating per caller and location. Reject the location owner. Invalidate popular locations and top authors after commit."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -884,7 +884,7 @@ paths:
       operationId: "listFavorites"
       summary: "List my favorites"
       description: "Only the caller’s collection, newest membership first."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -934,7 +934,7 @@ paths:
       operationId: "addFavorite"
       summary: "Add a favorite"
       description: "Idempotently create only the caller’s favorite relation. Invalidate popular locations."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -954,7 +954,7 @@ paths:
       operationId: "removeFavorite"
       summary: "Remove a favorite"
       description: "Idempotently remove only the caller’s favorite relation. Invalidate popular locations."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
