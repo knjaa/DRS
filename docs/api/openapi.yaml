@@ -220,7 +220,7 @@ paths:
       operationId: "updateProfile"
       summary: "Edit my profile"
       description: "Edit only the caller’s personal fields. Reject role changes and future or current birth dates. Refresh cached author details."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -277,7 +277,7 @@ paths:
       operationId: "replaceAvatar"
       summary: "Upload my profile picture"
       description: "Replace only the caller’s avatar using validated file bytes and a server-generated storage key."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -330,7 +330,7 @@ paths:
       operationId: "listUsers"
       summary: "List accounts"
       description: "List all accounts by ascending ID. Exclude birth date and address."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -367,7 +367,7 @@ paths:
       operationId: "deleteUser"
       summary: "Delete an account"
       description: "Delete the selected account and cascading rows including owned locations and dependent catches. Invalidate rankings and disconnect the deleted user after commit."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -836,7 +836,7 @@ paths:
       operationId: "rateLocation"
       summary: "Set my rating"
       description: "Upsert one rating per caller and location. Reject the location owner. Invalidate popular locations and top authors after commit."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -884,7 +884,7 @@ paths:
       operationId: "listFavorites"
       summary: "List my favorites"
       description: "Only the caller’s collection, newest membership first."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -934,7 +934,7 @@ paths:
       operationId: "addFavorite"
       summary: "Add a favorite"
       description: "Idempotently create only the caller’s favorite relation. Invalidate popular locations."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -954,7 +954,7 @@ paths:
       operationId: "removeFavorite"
       summary: "Remove a favorite"
       description: "Idempotently remove only the caller’s favorite relation. Invalidate popular locations."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -1066,7 +1066,7 @@ paths:
       operationId: "listComments"
       summary: "Read comments"
       description: "Show comments for the location, newest first."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security: []
       x-roles: []
       parameters:
@@ -1100,7 +1100,7 @@ paths:
       operationId: "createComment"
       summary: "Leave a comment"
       description: "Use the caller as commenter. After commit enqueue email to the location author with commenter, location and text. Delivery failures do not roll back the comment."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []

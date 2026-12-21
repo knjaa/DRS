@@ -30,7 +30,10 @@ LIVE = {"getHealth", "enqueuePing", "getPing"}
 AUTH = {"register", "login", "logout", "getProfile"}
 ROLE_REQUESTS = {"requestAuthor", "myRoleRequests", "listRoleRequests", "decideRoleRequest"}
 LOCATIONS = {"listLocations", "getLocation", "createLocation", "updateLocation", "deleteLocation"}
-IMPLEMENTED = LIVE | AUTH | ROLE_REQUESTS | LOCATIONS
+USERS = {"updateProfile", "replaceAvatar", "listUsers", "deleteUser"}
+RATINGS = {"rateLocation", "listFavorites", "addFavorite", "removeFavorite"}
+COMMENTS = {"listComments", "createComment"}
+IMPLEMENTED = LIVE | AUTH | ROLE_REQUESTS | LOCATIONS | USERS | RATINGS | COMMENTS
 PUBLIC = LIVE | {
     "register",
     "login",
