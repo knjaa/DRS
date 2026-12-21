@@ -5,6 +5,7 @@ from flask import Flask
 
 def register_blueprints(app: Flask) -> None:
     from .auth import bp as auth_bp
+    from .comments import bp as comments_bp
     from .health import bp as health_bp
     from .locations import bp as locations_bp
     from .role_requests import bp as role_requests_bp
@@ -16,6 +17,7 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(health_bp, url_prefix="/api")
     app.register_blueprint(uploads_bp)
     app.register_blueprint(locations_bp, url_prefix="/api/locations")
+    app.register_blueprint(comments_bp, url_prefix="/api/locations")
     app.register_blueprint(subscriptions_bp, url_prefix="/api")
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(users_bp, url_prefix="/api/users")

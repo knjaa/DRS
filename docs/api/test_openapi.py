@@ -32,7 +32,8 @@ ROLE_REQUESTS = {"requestAuthor", "myRoleRequests", "listRoleRequests", "decideR
 LOCATIONS = {"listLocations", "getLocation", "createLocation", "updateLocation", "deleteLocation"}
 PROFILE = {"updateProfile", "replaceAvatar"}
 RATINGS = {"rateLocation", "listFavorites", "addFavorite", "removeFavorite"}
-IMPLEMENTED = LIVE | AUTH | ROLE_REQUESTS | LOCATIONS | PROFILE | RATINGS
+COMMENTS = {"listComments", "createComment"}
+IMPLEMENTED = LIVE | AUTH | ROLE_REQUESTS | LOCATIONS | PROFILE | RATINGS | COMMENTS
 PUBLIC = LIVE | {
     "register",
     "login",

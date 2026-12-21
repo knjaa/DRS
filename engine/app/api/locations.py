@@ -9,7 +9,7 @@ from flask import Blueprint, g, jsonify
 from sqlalchemy.dialects.postgresql import JSONB
 
 from ..extensions import db, get_redis
-from ..models import Favorite, Location, Rating, Role, User
+from ..models import Catch, Comment, Favorite, Location, Rating, Role, User
 from ..services import cache, location_images
 from ..services.storage import ImageValidationError, StorageError
 from .authorization import require_owner, roles_required
@@ -217,15 +217,25 @@ def update_location(location_id):
     return _save(_id(location_id))
 
 
+def _dependent_images(location_id):
+    """Catch and comment images that cascade away with the location."""
+    urls = []
+    for column in (Catch.image_url, Comment.image_url):
+        urls.extend(
+            db.session.scalars(sa.select(column).where(column.table.c.location_id == location_id))
+        )
+    return urls
+
+
 @bp.delete("/<location_id>")
 @roles_required(Role.AUTHOR)
 def delete_location(location_id):
     _lock_author()
     location = _owned(_id(location_id), lock=True)
-    old_url = location.image_url
+    images = [location.image_url, *_dependent_images(location.id)]
     coordinates = (location.latitude, location.longitude)
     db.session.delete(location)  # Foreign keys cascade to dependent records.
     db.session.commit()
     _invalidate(coordinates)
-    location_images.cleanup(old_url)
+    location_images.cleanup_all(url for url in images if url)
     return "", 204

@@ -1066,7 +1066,7 @@ paths:
       operationId: "listComments"
       summary: "Read comments"
       description: "Show comments for the location, newest first."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security: []
       x-roles: []
       parameters:
@@ -1100,7 +1100,7 @@ paths:
       operationId: "createComment"
       summary: "Leave a comment"
       description: "Use the caller as commenter. After commit enqueue email to the location author with commenter, location and text. Delivery failures do not roll back the comment."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []

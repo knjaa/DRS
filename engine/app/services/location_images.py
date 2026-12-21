@@ -50,6 +50,12 @@ def referenced(url):
     return db.session.scalar(sa.select(sa.or_(*(sa.exists().where(c == url) for c in columns))))
 
 
+def cleanup_all(urls):
+    """`cleanup` for each URL, e.g. the images of rows removed by a cascading delete."""
+    for url in dict.fromkeys(urls):
+        cleanup(url)
+
+
 def cleanup(url):
     """Only after commit/rollback. Uncertain or failed cleanup leaves evidence for review."""
     if not url:
