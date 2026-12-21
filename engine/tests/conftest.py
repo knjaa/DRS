@@ -4,9 +4,9 @@ import fakeredis
 import pytest
 import sqlalchemy as sa
 
-from app import create_app
+from app import create_app, realtime
 from app.config import load_config
-from app.extensions import db
+from app.extensions import db, socketio
 from tests.database import (
     TEST_DATABASE_ENV,
     UnsafeTestDatabaseError,
@@ -68,6 +68,15 @@ def make_app(redis_client, test_database_url, clean_database):
     tables created from the models. Several apps in one test share that database; all of them
     are disposed and the schema is dropped afterwards, so no data reaches the next test."""
     apps = []
+    supervisors = []
+    start = socketio.start_background_task
+
+    def track_supervisor(target, *args, **kwargs):
+        task = start(target, *args, **kwargs)
+        if target is realtime._supervise:
+            # _supervise(app, sid, ...). Each create_app replaces socketio.server.
+            supervisors.append((socketio.server, args[1], task))
+        return task
 
     def _make(**overrides):
         settings = load_config({"APP_ENV": "testing", TEST_DATABASE_ENV: test_database_url})
@@ -78,7 +87,16 @@ def make_app(redis_client, test_database_url, clean_database):
             db.create_all()
         return app
 
-    yield _make
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(socketio, "start_background_task", track_supervisor)
+        yield _make
+
+    # Disconnect signals shutdown, but re-authorisation may still be querying PostgreSQL.
+    for server, sid, _ in supervisors:
+        server.disconnect(sid, namespace="/")
+    for _, sid, task in supervisors:
+        task.join(timeout=5)
+        assert not task.is_alive(), f"Socket.IO supervisor for {sid} did not stop"
     for app in apps:
         _dispose(app)
 
