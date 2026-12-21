@@ -330,7 +330,7 @@ paths:
       operationId: "listUsers"
       summary: "List accounts"
       description: "List all accounts by ascending ID. Exclude birth date and address."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
@@ -367,7 +367,7 @@ paths:
       operationId: "deleteUser"
       summary: "Delete an account"
       description: "Delete the selected account and cascading rows including owned locations and dependent catches. Invalidate rankings and disconnect the deleted user after commit."
-      x-implementation-status: "proposed"
+      x-implementation-status: "implemented"
       security:
         -
           bearerAuth: []
