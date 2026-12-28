@@ -77,19 +77,27 @@ function Test-BuildManifest($response) {
 function Test-Frontend($response) {
     $html = $response.Body -replace '(?s)<!--.*?-->', ''
     if ($response.Code -ne 200 -or $response.Type -ne 'text/html' -or
-        $html -notmatch '<title>\s*DRS Fishing Platform\s*</title>' -or
+        $html -cnotmatch '<title>\s*AnglersSpot\s*</title>' -or
         $html -cnotmatch '<div\s+id="root"\s*>' -or
         $html -match 'DEPLOYMENT_NOT_FOUND|FUNCTION_INVOCATION_FAILED|Application Error|Bad Gateway') {
         return $false
     }
     $tags = [regex]::Matches($html, '(?i)<script\b[^>]*>')
     if (!$tags.Count -or $tags.Count -gt 8 -or $html -match '<base\b') { return $false }
+    $hasEntry = $false
+    $hasPreferences = $false
     foreach ($tag in $tags) {
-        # Accept the current Vite entry format only, including its optional crossorigin flag.
-        if ($tag.Value -cnotmatch '^<script\s+type="module"(?:\s+crossorigin)?\s+src="(/assets/[A-Za-z0-9_.-]+\.js)"\s*>$') {
+        if ($tag.Value -ceq '<script src="/preferences.js">') {
+            if ($hasPreferences) { return $false }
+            $hasPreferences = $true
+            $path = '/preferences.js'
+        } elseif ($tag.Value -cmatch '^<script\s+type="module"(?:\s+crossorigin)?\s+src="(/assets/[A-Za-z0-9_.-]+\.js)"\s*>$') {
+            $hasEntry = $true
+            $path = $Matches[1]
+        } else {
             return $false
         }
-        $asset = Get-Response ($front + $Matches[1])
+        $asset = Get-Response ($front + $path)
         if (Test-Transient $asset.Code) {
             $response.Wait = $asset.Wait
             $response.AssetRetry = $true
@@ -99,6 +107,7 @@ function Test-Frontend($response) {
             return $false
         }
     }
+    if (!$hasEntry) { return $false }
     if ($ExpectedSha) {
         # The CDN may serve a cached build artifact. Only the function proves freshness.
         $manifest = Get-Response "$front/version.json"
