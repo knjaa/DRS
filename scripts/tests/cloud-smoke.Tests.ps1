@@ -37,7 +37,41 @@ foreach ($inputBody in '[]','{','{}','{"checks":{},}') {
     Test-Case "bad JSON $inputBody" { !(Test-Health (New-Response $inputBody))['health.json'] }
 }
 
-$html = '<title>DRS Fishing Platform</title><div id="root"></div><script type="module" src="/assets/index.js"></script>'
+$shell = '<title>AnglersSpot</title><div id="root"></div>'
+$preferences = '<script src="/preferences.js"></script>'
+$entry = '<script type="module" crossorigin src="/assets/index.js"></script>'
+$html = $shell + $entry
+Test-Case 'AnglersSpot loads both local scripts' {
+    $calls = [Collections.Generic.List[string]]::new()
+    function Get-Response($url) {
+        $calls.Add($url)
+        New-Response 'run()' application/javascript
+    }
+    (Test-Frontend (New-Response ($shell + $preferences + $entry) text/html)) -and
+        ($calls -join ',') -ceq "$front/preferences.js,$front/assets/index.js"
+}
+foreach ($invalid in @(
+    ($shell + $preferences),
+    ($html + $preferences + $preferences),
+    ($html + '<script src="/other.js"></script>'),
+    ($html + '<script src="//external.invalid/preferences.js"></script>'),
+    ($html + '<script src="/preferences.js?v=1"></script>'),
+    ($html + '<script src="/preferences.js" onload="run()"></script>'),
+    ($html + '<script>run()</script>'),
+    ($html.Replace('AnglersSpot', 'DRS Fishing Platform'))
+)) {
+    Test-Case "reject $invalid" {
+        function Get-Response($url) { New-Response 'run()' text/javascript }
+        !(Test-Frontend (New-Response $invalid text/html))
+    }
+}
+Test-Case 'preferences cannot be an HTML fallback' {
+    function Get-Response($url) {
+        if ($url -eq "$front/preferences.js") { return New-Response $html text/html }
+        New-Response 'run()' text/javascript
+    }
+    !(Test-Frontend (New-Response ($html + $preferences) text/html))
+}
 function Get-Response { throw 'unexpected HTTP' }
 Test-Case 'frontend' {
     function Get-Response($url) {
