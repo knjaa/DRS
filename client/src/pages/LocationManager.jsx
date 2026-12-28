@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import {
@@ -17,27 +18,29 @@ function message(status) {
   switch (status) {
     case 400:
     case 422:
-      return 'The server rejected the location data. Check the fields and image.'
+      return 'locationRejected'
     case 401:
-      return 'Sign in again to continue.'
+      return 'signInAgain'
     case 403:
-      return 'You do not have permission to manage this location.'
+      return 'locationDenied'
     case 404:
     case 405:
     case 501:
-      return 'The location or this operation is unavailable on this server.'
+      return 'operationUnavailable'
     case 409:
-      return 'The location changed. Reload before continuing.'
+      return 'locationConflict'
     case 413:
-      return 'The image is too large. Choose a file up to 5 MiB.'
+      return 'photoTooLarge'
     case 415:
-      return 'Choose a valid JPEG, PNG or WebP image.'
+      return 'validPhoto'
     default:
-      return 'Change not confirmed. Check the locations list before trying again.'
+      return 'locationUnknown'
   }
 }
 
 function Editor({ item, submit, cancel, busy, locked, error }) {
+  const { t, option } = useLanguage()
+
   const [file, setFile] = useState(null)
   const [errors, setErrors] = useState({})
   const heading = useRef(null)
@@ -51,14 +54,14 @@ function Editor({ item, submit, cancel, busy, locked, error }) {
     if (busy || locked) return
     const { changes, errors: issues } = locationChanges(new FormData(form), item, file)
     const picker = form.elements.namedItem('image')
-    if (picker.validity.customError) issues.image = picker.validationMessage
+    if (picker.validity.customError) issues.image = 'validPhoto'
     if (Object.keys(issues).length) {
       setErrors(issues)
       form.elements.namedItem(Object.keys(issues)[0]).focus()
       return
     }
     if (!file && !Object.keys(changes).length) {
-      setErrors({ form: 'Change at least one field or select a replacement image.' })
+      setErrors({ form: 'noChanges' })
       return
     }
     setErrors({})
@@ -68,7 +71,7 @@ function Editor({ item, submit, cancel, busy, locked, error }) {
     const value = item?.[name]
     return (
       <Field
-        label={locationFields[name]}
+        label={t(locationFields[name])}
         name={name}
         defaultValue={Array.isArray(value) ? value.join('\n') : (value ?? '')}
         required={name !== 'tags' && (!item || value !== null)}
@@ -80,37 +83,33 @@ function Editor({ item, submit, cancel, busy, locked, error }) {
   return (
     <form className="card card-wide location-editor" noValidate onSubmit={send}>
       <h1 ref={heading} tabIndex={-1}>
-        {item ? 'Edit location' : 'Add fishing location'}
+        {item ? t('editLocation') : t('newLocation')}
       </h1>
-      <p>
-        {item
-          ? 'Change the fields you want to update. Unchanged fields keep their existing values.'
-          : 'All fields except tags are required.'}
-      </p>
+      <p>{item ? t('editHelp') : t('requiredExceptTags')}</p>
       <fieldset disabled={busy || locked}>
-        <legend>Location</legend>
+        <legend>{t('location')}</legend>
         {field('name')}
         <div className="field-grid">
-          {field('latitude', { inputMode: 'decimal', hint: '−90 to 90' })}
-          {field('longitude', { inputMode: 'decimal', hint: '−180 to 180' })}
+          {field('latitude', { inputMode: 'decimal', hint: t('latHint') })}
+          {field('longitude', { inputMode: 'decimal', hint: t('lonHint') })}
           {field('water_type')}
           {field('difficulty', {
             children: (
               <>
-                <option value="">Choose a level</option>
+                <option value="">{t('chooseLevel')}</option>
                 {difficulties.map((level) => (
                   <option key={level} value={level}>
-                    {level[0].toUpperCase() + level.slice(1)}
+                    {option(level)}
                   </option>
                 ))}
               </>
             ),
           })}
         </div>
-        {field('target_fish', { multiline: true, rows: 3, hint: 'One species per line.' })}
+        {field('target_fish', { multiline: true, rows: 3, hint: t('speciesHint') })}
       </fieldset>
       <fieldset disabled={busy || locked}>
-        <legend>Plan the trip</legend>
+        <legend>{t('plan')}</legend>
         <div className="field-grid">
           {field('season')}
           {field('time_of_day')}
@@ -119,12 +118,12 @@ function Editor({ item, submit, cancel, busy, locked, error }) {
         </div>
         {field('equipment', { multiline: true, rows: 3 })}
         {field('technique_steps', { multiline: true, rows: 4 })}
-        {field('tags', { multiline: true, rows: 2, hint: 'Optional. One tag per line.' })}
-        {current && !file && <img src={current} alt="Current location" />}
+        {field('tags', { multiline: true, rows: 2, hint: t('tagsHint') })}
+        {current && !file && <img src={current} alt={t('currentLocation')} />}
         <ImagePicker
           required={!item}
           validationError={errors.image}
-          label={item ? 'Replacement image (optional)' : 'Location image'}
+          label={item ? t('replacement') : t('locationImage')}
           onChange={(selected) => {
             setFile(selected)
             setErrors((prev) => ({ ...prev, image: null }))
@@ -133,28 +132,28 @@ function Editor({ item, submit, cancel, busy, locked, error }) {
       </fieldset>
       {errors.form && (
         <p role="alert" className="message message-error">
-          {errors.form}
+          {t(errors.form)}
         </p>
       )}
       {Object.keys(errors).some((k) => errors[k] && k !== 'form' && k !== 'image') && (
         <p role="alert" className="message message-error">
-          Check the highlighted fields.
+          {t('checkFields')}
         </p>
       )}
-      {busy && <PageState kind="loading">Saving location…</PageState>}
-      {error && <PageState kind="error">{error}</PageState>}
+      {busy && <PageState kind="loading">{t('savingLocation')}</PageState>}
+      {error && <PageState kind="error">{t(error)}</PageState>}
       <div className="actions">
         <Button type="submit" disabled={busy || locked}>
-          {item ? 'Save changes' : 'Publish location'}
+          {item ? t('save') : t('publish')}
         </Button>
         {item ? (
           <Button variant="quiet" disabled={busy} onClick={cancel}>
-            Cancel
+            {t('cancel')}
           </Button>
         ) : (
           !busy && (
             <Link className="button button-quiet" to="/locations">
-              Cancel
+              {t('cancel')}
             </Link>
           )
         )}
@@ -165,6 +164,8 @@ function Editor({ item, submit, cancel, busy, locked, error }) {
 
 // Mounted only for the current author and keyed by session at the route boundary.
 export function LocationManager({ initial, children }) {
+  const { t } = useLanguage()
+
   const { user, isSessionCurrent, refreshUser } = useAuth()
   const [item, setItem] = useState(initial)
   const [editing, setEditing] = useState(!initial)
@@ -187,7 +188,7 @@ export function LocationManager({ initial, children }) {
     )
       return
     if (!isSessionCurrent()) {
-      setFailure({ message: 'Session changed. Reload the page.' })
+      setFailure({ message: 'sessionChanged' })
       return
     }
     const controller = new AbortController()
@@ -203,9 +204,7 @@ export function LocationManager({ initial, children }) {
       if (!live()) return
       setItem(deleting ? null : result)
       setEditing(false)
-      setNotice(
-        deleting ? 'Location deleted.' : initial ? 'Location updated.' : 'Location published.',
-      )
+      setNotice(deleting ? 'locationDeleted' : initial ? 'locationUpdated' : 'locationPublished')
     } catch (err) {
       if (!live()) return
       setFailure({ status: err.status, message: message(err.status) })
@@ -231,22 +230,26 @@ export function LocationManager({ initial, children }) {
     )
   const success = notice && (
     <p className="message message-success" role="status" ref={confirmation} tabIndex={-1}>
-      {notice}
+      {t(notice)}
     </p>
   )
   if (!item || !initial)
     return (
       <section className="card card-wide">
         {success}
-        {item && <Link to={'/locations/' + item.id}>View {item.name}</Link>}
+        {item && (
+          <Link to={'/locations/' + item.id}>
+            {t('view')} {item.name}
+          </Link>
+        )}
       </section>
     )
   return children(
     item,
     <>
       {success}
-      {failure && <PageState kind="error">{failure.message}</PageState>}
-      {busy && <PageState kind="loading">Deleting location…</PageState>}
+      {failure && <PageState kind="error">{t(failure.message)}</PageState>}
+      {busy && <PageState kind="loading">{t('deletingLocation')}</PageState>}
       <div className="actions">
         <Button
           disabled={busy || locked}
@@ -256,20 +259,20 @@ export function LocationManager({ initial, children }) {
             setEditing(true)
           }}
         >
-          Edit location
+          {t('editLocation')}
         </Button>
         <ConfirmDialog
           disabled={busy || locked}
-          trigger="Delete location"
-          title={'Delete location #' + item.id + '?'}
-          confirmLabel="Confirm deletion"
+          trigger={t('deleteLocation')}
+          title={t('deleteLocationId') + item.id + '?'}
+          confirmLabel={t('confirmDelete')}
           onConfirm={() => write(true)}
         >
-          Permanently delete{' '}
+          {t('deleteForever')}{' '}
           <strong>
             <bdi>{item.name}</bdi>
           </strong>{' '}
-          and its related records, including catches? This cannot be undone.
+          {t('deleteRelated')}
         </ConfirmDialog>
       </div>
     </>,

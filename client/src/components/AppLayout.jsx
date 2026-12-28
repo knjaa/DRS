@@ -1,3 +1,4 @@
+import { useLanguage, PreferenceControls } from '../preferences.jsx'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
 import { createRoleNotifications, RoleNotifications } from '../api/roleNotifications.js'
@@ -6,29 +7,29 @@ import { Badge, Button } from './Controls.jsx'
 import { diagnosticsEnabled } from '../diagnostics.js'
 
 const NOTICES = {
-  expired: 'Your session expired after 60 minutes. Please sign in again.',
-  rejected: 'Your session is no longer valid. Please sign in again.',
+  expired: 'expired',
+  rejected: 'invalidSession',
   // Another tab signed out, or was the first to notice that the session is over.
-  ended_elsewhere: 'Your session has ended. Please sign in again.',
-  revocation_unconfirmed:
-    'You are signed out on this device, but the server could not confirm it. ' +
-    'The old session may stay valid for up to 60 minutes after you signed in.',
+  ended_elsewhere: 'ended',
+  revocation_unconfirmed: 'logoutUnknown',
 }
 
 const accounts = {
-  [ROLES.READER]: 'reader profile',
-  [ROLES.AUTHOR]: 'author profile',
-  [ROLES.ADMIN]: 'admin account',
+  [ROLES.READER]: 'readerProfile',
+  [ROLES.AUTHOR]: 'authorProfile',
+  [ROLES.ADMIN]: 'adminAccount',
 }
 
 function Account() {
+  const { t } = useLanguage()
+
   const { status, user, logout } = useAuth()
   if (status === 'loading') return null
   if (status === 'anonymous') {
     return (
       <>
-        <NavLink to="/login">Sign in</NavLink>
-        <NavLink to="/register">Register</NavLink>
+        <NavLink to="/login">{t('signIn')}</NavLink>
+        <NavLink to="/register">{t('register')}</NavLink>
       </>
     )
   }
@@ -38,14 +39,14 @@ function Account() {
         <NavLink
           to="/account"
           className="account-link"
-          aria-label={user.first_name + ' ' + (accounts[user.role] ?? 'Account')}
+          aria-label={user.first_name + ' ' + t(accounts[user.role] ?? 'account')}
         >
           <span className="account-name">{user.first_name}</span>
-          <Badge tone="header">{accounts[user.role] ?? 'Account'}</Badge>
+          <Badge tone="header">{t(accounts[user.role] ?? 'account')}</Badge>
         </NavLink>
       )}
       <Button variant="link" onClick={logout}>
-        Sign out
+        {t('signOut')}
       </Button>
     </>
   )
@@ -59,6 +60,8 @@ export function AppLayout() {
 }
 
 function Layout({ admin }) {
+  const { t, number } = useLanguage()
+
   const { notice, dismissNotice, isSessionCurrent, refreshUser, user } = useAuth()
   const [count, setCount] = useState(undefined)
   const [offline, setOffline] = useState(false)
@@ -75,54 +78,55 @@ function Layout({ admin }) {
         className="skip"
         onClick={() => document.getElementById('content').focus()}
       >
-        Skip to content
+        {t('skip')}
       </button>
       <header className="site-header">
         <div className="site-header-inner">
           <Link to="/" className="brand">
-            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-              <path d="M12 1v5M12 18v5" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" />
-              <path d="M6 12a6 6 0 0 1 12 0z" fill="#ff6b3d" />
-              <path d="M6 12a6 6 0 0 0 12 0z" fill="#fff" />
-            </svg>
-            DRS Fishing Platform
+            AnglersSpot
           </Link>
-          <nav aria-label="Main">
+          <nav aria-label={t('main')}>
             <NavLink to="/" end>
-              Home
+              {t('home')}
             </NavLink>
-            <NavLink to="/locations">Locations</NavLink>
+            <NavLink to="/locations">{t('locations')}</NavLink>
             {(user?.role === ROLES.READER || user?.role === ROLES.AUTHOR) && (
-              <NavLink to="/favorites">Favorites</NavLink>
+              <NavLink to="/favorites">{t('favorites')}</NavLink>
             )}
             {admin && (
               <>
                 <NavLink to="/admin/role-requests">
-                  Role requests{' '}
+                  {t('roleRequests')}{' '}
                   <span role="status" aria-live="polite" aria-atomic="true">
                     {count !== undefined && (
                       <Badge tone="header">
-                        {count === null ? 'Count unavailable' : count + ' pending'}
+                        {count === null
+                          ? t('noCount')
+                          : t('pendingCount', { count: number(count) })}
                       </Badge>
                     )}
-                    {offline && ' Live updates paused'}
+                    {offline && ' ' + t('paused')}
                   </span>
                 </NavLink>
-                <NavLink to="/admin/users">Users</NavLink>
+                <NavLink to="/admin/users">{t('users')}</NavLink>
               </>
             )}
-            {diagnosticsEnabled() && <NavLink to="/diagnostics">Diagnostics</NavLink>}
+            {diagnosticsEnabled() && <NavLink to="/diagnostics">{t('diagnostics')}</NavLink>}
           </nav>
-          <nav aria-label="Account" className="account-nav">
+          <PreferenceControls />
+          <nav aria-label={t('account')} className="account-nav">
             <Account />
           </nav>
         </div>
       </header>
       {notice && (
         <div className="notice" role="status">
-          <p>{NOTICES[notice]}</p>
+          <p>
+            {t(NOTICES[notice])}
+            {notice === 'revocation_unconfirmed' && ' ' + t('oldSession')}
+          </p>
           <Button variant="link" onClick={dismissNotice}>
-            Dismiss
+            {t('dismiss')}
           </Button>
         </div>
       )}

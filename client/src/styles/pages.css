@@ -1,0 +1,123 @@
+.hero {
+  max-width: 40rem;
+  padding: var(--space-xl) 0;
+}
+
+.hero h1 {
+  font-size: clamp(1.9rem, 6vw, 3rem);
+  overflow-wrap: anywhere;
+}
+
+.hero p {
+  margin: 0 0 var(--space-lg);
+  font-size: 1.1rem;
+  color: var(--muted);
+}
+
+.diagnostics pre,
+.diagnostics li {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.profile-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  padding: var(--space);
+  border-radius: var(--radius);
+  background: var(--shore);
+  margin-bottom: 1.25rem;
+}
+.portrait {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(4rem, 12vw, 6rem);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 50%;
+  background: var(--deep);
+  color: var(--on-accent);
+  font-size: 1.5rem;
+  font-weight: var(--bold);
+}
+.profile h2 {
+  color: var(--deep);
+  margin: 0 0 0.5rem;
+  font-size: var(--size-heading);
+  overflow-wrap: anywhere;
+}
+.profile .facts {
+  margin-bottom: 1.5rem;
+}
+.author-request {
+  margin-top: 1.5rem;
+  padding-top: var(--space-lg);
+  border-top: var(--border);
+  overflow-wrap: anywhere;
+}
+.author-request .message,
+.author-request .state {
+  margin: 1rem 0 0;
+}
+.author-request .badge {
+  text-transform: capitalize;
+  margin-bottom: 0.5rem;
+}
+.author-request [aria-disabled='true'] {
+  cursor: wait;
+}
+.request-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.request-heading .field {
+  margin: 0;
+}
+.request-card {
+  border-top: var(--border);
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.request-card h2 {
+  font-size: 1.15rem;
+  margin: 0;
+}
+.request-card .badge {
+  text-transform: capitalize;
+}
+.request-card p {
+  margin: 0.5rem 0;
+}
+.request-card .actions {
+  margin-top: 1rem;
+}
+.profile-editor fieldset {
+  min-width: 0;
+  margin: 1rem 0 0;
+  padding: 0;
+  border: 0;
+}
+.profile-editor .actions .button {
+  width: auto;
+}
+@media (max-width: 30rem) {
+  .profile .facts {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .profile dt {
+    font-size: var(--size-small);
+  }
+  .profile dd {
+    margin-bottom: 0.75rem;
+  }
+  .profile .actions .button {
+    width: 100%;
+  }
+}

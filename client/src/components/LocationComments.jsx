@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ROLES, useAuth } from '../auth/AuthContext.jsx'
 import { pageSize } from '../api/adminValidation.js'
@@ -8,6 +9,8 @@ import { Field } from './Field.jsx'
 import { ImagePicker } from './ImagePicker.jsx'
 
 function Comment({ row }) {
+  const { t, dateTime } = useLanguage()
+
   const [broken, setBroken] = useState(false)
   const src = imageSource(row.image_url)
   return (
@@ -16,8 +19,8 @@ function Comment({ row }) {
         {row.title}
       </h3>
       <p className="comment-meta">
-        User #{row.user_id} ·{' '}
-        <time dateTime={row.created_at}>{new Date(row.created_at).toLocaleString()}</time>
+        {t('userNumber')}
+        {row.user_id} · <time dateTime={row.created_at}>{dateTime(row.created_at)}</time>
       </p>
       <p className="comment-text" dir="auto">
         {row.text}
@@ -26,29 +29,30 @@ function Comment({ row }) {
         (src && !broken ? (
           <img
             src={src}
-            alt={'Catch shared by user #' + row.user_id}
+            alt={t('catchBy') + row.user_id}
             loading="lazy"
             onError={() => setBroken(true)}
           />
         ) : (
-          <p>Comment image unavailable.</p>
+          <p>{t('noCommentImage')}</p>
         ))}
     </article>
   )
 }
 
 function failure(status, sending) {
-  if ([404, 405, 501].includes(status))
-    return 'Comments are unavailable for this location or server.'
-  if (!sending) return 'Could not load comments.'
-  if (status === 403) return 'You do not have permission to post a comment.'
-  if (status === 413) return 'Choose an image up to 5 MiB.'
-  if (status === 415) return 'Choose a JPEG, PNG or WebP image.'
-  if ([400, 422].includes(status)) return 'Check the title, comment and optional image.'
-  return 'Post not confirmed. Reload the location and check the comments before posting again.'
+  if ([404, 405, 501].includes(status)) return 'commentsUnavailable'
+  if (!sending) return 'commentLoadFailed'
+  if (status === 403) return 'commentsDenied'
+  if (status === 413) return 'chooseSmaller'
+  if (status === 415) return 'imageType'
+  if ([400, 422].includes(status)) return 'commentInvalid'
+  return 'commentUnconfirmed'
 }
 
 function CommentForm({ locationId, onPosted, onDraft }) {
+  const { t } = useLanguage()
+
   const { user, refreshUser, isSessionCurrent } = useAuth()
   const [file, setFile] = useState(null)
   const [errors, setErrors] = useState({})
@@ -74,7 +78,7 @@ function CommentForm({ locationId, onPosted, onDraft }) {
       return
     }
     if (!isSessionCurrent()) {
-      setErrors({ form: 'Session changed. Reload the location.' })
+      setErrors({ form: 'locationSession' })
       setLocked(true)
       return
     }
@@ -99,36 +103,38 @@ function CommentForm({ locationId, onPosted, onDraft }) {
   return (
     <form
       className="comment-form"
-      aria-label="Add a comment"
+      aria-label={t('addComment')}
       onSubmit={submit}
       onChange={onDraft}
       noValidate
     >
       <fieldset disabled={busy || locked}>
-        <legend>Add a comment</legend>
-        <Field label="Title" name="title" hint="Up to 200 characters." error={errors.title} />
-        <Field label="Comment" name="text" multiline rows={4} error={errors.text} />
-        <ImagePicker label="Catch image (optional)" onChange={setFile} />
+        <legend>{t('addComment')}</legend>
+        <Field label={t('title')} name="title" hint={t('titleHint')} error={errors.title} />
+        <Field label={t('comment')} name="text" multiline rows={4} error={errors.text} />
+        <ImagePicker label={t('catchPhoto')} onChange={setFile} />
       </fieldset>
       {(errors.title || errors.text) && (
         <p className="field-error" role="alert">
-          Check the highlighted fields.
+          {t('checkFields')}
         </p>
       )}
       {errors.form && (
         <p className="message message-error" role="alert">
-          {errors.form}
+          {t(errors.form)}
         </p>
       )}
       <Button type="submit" disabled={busy || locked}>
-        Post comment
+        {t('postComment')}
       </Button>
-      {busy && <p role="status">Posting comment…</p>}
+      {busy && <p role="status">{t('posting')}</p>}
     </form>
   )
 }
 
 function CommentList({ locationId, page, changePage }) {
+  const { t, count: quantity } = useLanguage()
+
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -151,19 +157,19 @@ function CommentList({ locationId, page, changePage }) {
     return (
       <div>
         <p className="message message-error" role="status">
-          {error}
+          {t(error)}
         </p>
         <Button variant="quiet" onClick={() => changePage(page)}>
-          Reload comments
+          {t('reloadComments')}
         </Button>
       </div>
     )
-  if (!data) return <PageState kind="loading">Loading comments…</PageState>
-  if (!data.total) return <PageState kind="empty">No comments yet.</PageState>
+  if (!data) return <PageState kind="loading">{t('loadingComments')}</PageState>
+  if (!data.total) return <PageState kind="empty">{t('noComments')}</PageState>
   return (
     <>
       <p role="status">
-        {data.total === 1 ? '1 comment' : data.total + ' comments'} · Newest first
+        {quantity('comment', data.total)} {t('commentsOrder')}
       </p>
       {data.items.map((row) => (
         <Comment key={row.id} row={row} />
@@ -174,6 +180,8 @@ function CommentList({ locationId, page, changePage }) {
 }
 
 export function LocationComments({ locationId }) {
+  const { t } = useLanguage()
+
   const { user } = useAuth()
   const [posted, setPosted] = useState(false)
   const [formKey, setFormKey] = useState(0)
@@ -186,7 +194,7 @@ export function LocationComments({ locationId }) {
   }, [])
   return (
     <section className="location-comments" aria-labelledby="comments-heading">
-      <h2 id="comments-heading">Comments</h2>
+      <h2 id="comments-heading">{t('comments')}</h2>
       {canPost && (
         <CommentForm
           key={formKey}
@@ -199,10 +207,10 @@ export function LocationComments({ locationId }) {
           }}
         />
       )}
-      <div ref={heading} tabIndex={-1} role="region" aria-label="Location comments">
+      <div ref={heading} tabIndex={-1} role="region" aria-label={t('locationComments')}>
         {posted && (
           <p role="status" className="message message-success">
-            Comment posted.
+            {t('commentPosted')}
           </p>
         )}
         <CommentList

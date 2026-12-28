@@ -3,12 +3,12 @@
 export function describeError(error) {
   const status = error?.status
   if (status === 0 || (status >= 200 && status < 300)) {
-    return 'Could not reach the server. Check your connection and try again.'
+    return 'networkError'
   }
-  if (status === 401) return 'Your session is no longer valid. Please sign in again.'
-  if (status === 403) return 'You do not have permission to do this.'
+  if (status === 401) return 'invalidSession'
+  if (status === 403) return 'forbidden'
   if (status === 502 || status === 503 || status === 504) {
-    return 'The service is temporarily unavailable. Please try again in a moment.'
+    return 'unavailable'
   }
-  return 'Something went wrong. Please try again.'
+  return 'unexpected'
 }

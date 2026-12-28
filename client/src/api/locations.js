@@ -3,7 +3,7 @@ import { avatarSource as imageSource } from './profile.js'
 import { pageSize, timestamp, validPage } from './adminValidation.js'
 
 export const difficulties = ['beginner', 'intermediate', 'advanced']
-export const sorts = { newest: 'Newest first', popular: 'Most favorites', rating: 'Highest rated' }
+export const sorts = { newest: 'newest', popular: 'popular', rating: 'highest' }
 export const limits = { q: 200, water_type: 40, species: 120 }
 const positive = (n) => Number.isInteger(n) && n > 0 && n <= 2147483647
 const text = (value, max = Infinity) =>
@@ -186,19 +186,19 @@ export async function rateLocation(id, value, signal) {
 
 // Only editable fields may become multipart parts. Identity comes from the JWT.
 export const locationFields = {
-  name: 'Location name',
-  latitude: 'Latitude',
-  longitude: 'Longitude',
-  water_type: 'Water type',
-  target_fish: 'Target fish',
-  season: 'Season',
-  time_of_day: 'Time of day',
-  trip_duration: 'Trip duration',
-  difficulty: 'Difficulty',
-  recommended_anglers: 'Recommended anglers',
-  equipment: 'Equipment and bait',
-  technique_steps: 'Fishing technique',
-  tags: 'Tags',
+  name: 'locationName',
+  latitude: 'latitude',
+  longitude: 'longitude',
+  water_type: 'waterType',
+  target_fish: 'targetFish',
+  season: 'season',
+  time_of_day: 'daytime',
+  trip_duration: 'duration',
+  difficulty: 'difficulty',
+  recommended_anglers: 'anglers',
+  equipment: 'equipment',
+  technique_steps: 'technique',
+  tags: 'tags',
 }
 const lengths = { name: 200, water_type: 40, season: 120, time_of_day: 120, trip_duration: 80 }
 const normalize = (value) => (typeof value === 'string' ? value.replace(/\r\n?/g, '\n') : value)
@@ -223,29 +223,28 @@ export function locationChanges(form, previous, file) {
         .map((entry) => entry.trim())
         .filter(Boolean)
       if (!value.length) {
-        if (key === 'target_fish') errors[key] = 'Enter at least one species.'
+        if (key === 'target_fish') errors[key] = 'speciesRequired'
         else if (before?.length) changes.tags = []
         continue
       }
     } else if (!raw) {
-      if (!previous || before !== null) errors[key] = 'This field is required.'
+      if (!previous || before !== null) errors[key] = 'required'
       continue
     } else if (key === 'latitude' || key === 'longitude') {
       const bound = key === 'latitude' ? 90 : 180
       value = Number(raw)
       if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) || !range(value, -bound, bound))
-        errors[key] = 'Enter a decimal number from −' + bound + ' to ' + bound + '.'
+        errors[key] = { key: 'coordinate', bound }
     } else if (key === 'recommended_anglers') {
       value = Number(raw)
-      if (!/^\d+$/.test(raw) || !positive(value))
-        errors[key] = 'Enter a whole number from 1 to 2147483647.'
+      if (!/^\d+$/.test(raw) || !positive(value)) errors[key] = 'positiveInteger'
     } else if (key === 'difficulty' && !difficulties.includes(value))
-      errors[key] = 'Choose a difficulty.'
+      errors[key] = 'chooseDifficulty'
     else if (lengths[key] && !text(value, lengths[key]))
-      errors[key] = 'Use at most ' + lengths[key] + ' characters.'
+      errors[key] = { key: 'limit', max: lengths[key] }
     if (!same(value, before)) changes[key] = value
   }
-  if (!previous && !file) errors.image = 'Choose a location image.'
+  if (!previous && !file) errors.image = 'choosePhoto'
   return { changes, errors }
 }
 

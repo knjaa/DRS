@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { RoleNotifications } from '../api/roleNotifications.js'
@@ -7,12 +8,17 @@ import { Badge, Button, ConfirmDialog, PageState, Pagination } from '../componen
 import { Field } from '../components/Field.jsx'
 
 function RequestCard({ item, disabled, decide }) {
+  const { t, dateTime } = useLanguage()
+
   const [reason, setReason] = useState('')
-  const applicant = 'User #' + item.user_id
+  const applicant = t('userNumber') + item.user_id
   return (
     <article className="request-card" aria-labelledby={'request-' + item.id}>
       <div className="request-heading">
-        <h2 id={'request-' + item.id}>Request #{item.id}</h2>
+        <h2 id={'request-' + item.id}>
+          {t('requestNumber')}
+          {item.id}
+        </h2>
         <Badge
           tone={
             item.status === 'approved'
@@ -22,51 +28,55 @@ function RequestCard({ item, disabled, decide }) {
                 : 'neutral'
           }
         >
-          {item.status}
+          {t(item.status)}
         </Badge>
       </div>
       <p>
-        Applicant: <strong>{applicant}</strong>
+        {t('applicant')} <strong>{applicant}</strong>
       </p>
       <p>
-        Submitted{' '}
-        <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+        {t('submitted')} <time dateTime={item.created_at}>{dateTime(item.created_at)}</time>
       </p>
       {item.decided_at && (
         <p>
-          Decided{' '}
-          <time dateTime={item.decided_at}>{new Date(item.decided_at).toLocaleString()}</time>
+          {t('decided')} <time dateTime={item.decided_at}>{dateTime(item.decided_at)}</time>
         </p>
       )}
-      {item.rejection_reason && <p>Reason: {item.rejection_reason}</p>}
+      {item.rejection_reason && (
+        <p>
+          {t('reason')} {item.rejection_reason}
+        </p>
+      )}
       {item.status === 'pending' && (
         <div className="actions">
           <ConfirmDialog
-            trigger="Approve"
-            title={'Approve request #' + item.id + '?'}
-            confirmLabel="Confirm approval"
+            trigger={t('approve')}
+            title={t('approveRequest') + item.id + '?'}
+            confirmLabel={t('confirmApproval')}
             confirmVariant="primary"
             disabled={disabled}
             onConfirm={() => decide(item, 'approved')}
           >
-            Allow {applicant} to publish fishing locations?
+            {t('allow')} {applicant} {t('publishQuestion')}
           </ConfirmDialog>
           <ConfirmDialog
-            trigger="Reject"
-            title={'Reject request #' + item.id + '?'}
-            confirmLabel="Confirm rejection"
+            trigger={t('reject')}
+            title={t('rejectRequest') + item.id + '?'}
+            confirmLabel={t('confirmRejection')}
             disabled={disabled}
             onClose={() => setReason('')}
             confirmDisabled={!reason.trim()}
             onConfirm={() => decide(item, 'rejected', reason)}
           >
-            <p>Explain the decision to {applicant}.</p>
+            <p>
+              {t('explainDecision')} {applicant}.
+            </p>
             <Field
-              label="Rejection reason"
+              label={t('rejectionReason')}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              hint="A reason is required."
-              error={reason && !reason.trim() ? 'Enter a nonblank reason.' : null}
+              hint={t('reasonRequired')}
+              error={reason && !reason.trim() ? 'reasonInvalid' : null}
             />
           </ConfirmDialog>
         </div>
@@ -76,19 +86,16 @@ function RequestCard({ item, disabled, decide }) {
 }
 
 function failure(status, writing) {
-  if (status === 403) return 'You no longer have permission to manage requests.'
-  if (writing && status === 409)
-    return 'Another administrator has already processed this request. Reload to see the decision.'
-  if (writing && status === 404)
-    return 'The request or decision endpoint is unavailable. Reload before continuing.'
-  if ([404, 405, 501].includes(status))
-    return 'Role request management is unavailable on this server.'
-  return writing
-    ? 'Decision not confirmed. Reload to check the current status before retrying.'
-    : 'Could not load role requests.'
+  if (status === 403) return 'requestsDenied'
+  if (writing && status === 409) return 'alreadyDecided'
+  if (writing && status === 404) return 'decisionUnavailable'
+  if ([404, 405, 501].includes(status)) return 'managementUnavailable'
+  return writing ? 'decisionUnknown' : 'loadRequestsFailed'
 }
 
 function Management() {
+  const { t } = useLanguage()
+
   const feed = useContext(RoleNotifications)
   const { isSessionCurrent, refreshUser } = useAuth()
   const [query, setQuery] = useState({ page: 1, status: 'pending' })
@@ -152,7 +159,7 @@ function Management() {
     try {
       const updated = await decideRequest(item, decision, reason, controller.signal)
       if (controller.signal.aborted || !isSessionCurrent()) return
-      const message = 'Request #' + updated.id + ' ' + updated.status + '.'
+      const message = { key: 'decisionSaved', id: updated.id, status: updated.status }
       if (status === 'pending') {
         write.current = null
         reload(page, status, message)
@@ -182,21 +189,21 @@ function Management() {
   return (
     <section className="card card-wide">
       <h1 ref={heading} tabIndex={-1}>
-        Author role requests
+        {t('authorRequests')}
       </h1>
       <div className="request-heading">
         <div className="field">
-          <label htmlFor="request-filter">Request status</label>
+          <label htmlFor="request-filter">{t('requestStatus')}</label>
           <select
             id="request-filter"
             value={status}
             disabled={saving}
             onChange={(e) => reload(1, e.target.value)}
           >
-            <option value="">All statuses</option>
-            <option value="pending">Pending</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
+            <option value="">{t('allStatuses')}</option>
+            <option value="pending">{t('pendingLabel')}</option>
+            <option value="approved">{t('approvedLabel')}</option>
+            <option value="rejected">{t('rejectedLabel')}</option>
           </select>
         </div>
         <Button
@@ -204,25 +211,23 @@ function Management() {
           disabled={saving || (!result && !error && !decisionError)}
           onClick={() => reload()}
         >
-          Reload
+          {t('reload')}
         </Button>
       </div>
       {notice && (
         <p role="status" className="message message-success">
-          {notice}
+          {t(notice.key, { id: notice.id, status: t(notice.status) })}
         </p>
       )}
-      {decisionError && <PageState kind="error">{decisionError}</PageState>}
-      {error && <PageState kind="error">{error}</PageState>}
-      {saving && <PageState kind="loading">Saving decision…</PageState>}
+      {decisionError && <PageState kind="error">{t(decisionError)}</PageState>}
+      {error && <PageState kind="error">{t(error)}</PageState>}
+      {saving && <PageState kind="loading">{t('savingDecision')}</PageState>}
       {!result && !error && !decisionError && (
-        <PageState kind="loading">Loading requests…</PageState>
+        <PageState kind="loading">{t('loadingRequests')}</PageState>
       )}
       {result && (
         <>
-          {!result.items.length && (
-            <PageState kind="empty">No requests match this filter.</PageState>
-          )}
+          {!result.items.length && <PageState kind="empty">{t('noMatches')}</PageState>}
           {result.items.map((item) => (
             <RequestCard
               key={item.id + ':' + item.user_id + ':' + item.created_at}

@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { describeError } from '../api/errors.js'
 import { api } from '../api/http.js'
@@ -21,17 +22,19 @@ const INITIAL = {
 
 function explain(error) {
   if (error.status === 409) {
-    return { fields: { email: 'An account with this e-mail already exists.' } }
+    return { fields: { email: 'registered' } }
   }
   if (error.status === 422) {
     const fields = fieldDetails(error)
     const known = Object.keys(fields).some((name) => name in INITIAL)
-    return { fields, form: known ? null : 'The server did not accept these details.' }
+    return { fields, form: known ? null : 'registrationInvalid' }
   }
   return { form: describeError(error) }
 }
 
 export function RegisterPage() {
+  const { t } = useLanguage()
+
   const navigate = useNavigate()
   const { state } = useLocation()
 
@@ -47,19 +50,19 @@ export function RegisterPage() {
 
   return (
     <section className="card card-wide">
-      <h1>Create an account</h1>
+      <h1>{t('createAccount')}</h1>
       <form noValidate onSubmit={form.onSubmit}>
         <PersonalFields form={form} />
         <div className="field-grid">
           <Field
-            label="Password"
+            label={t('password')}
             type="password"
             autoComplete="new-password"
-            hint="8 to 128 characters."
+            hint={t('passwordHint')}
             {...form.field('password')}
           />
           <Field
-            label="Repeat password"
+            label={t('repeatPassword')}
             type="password"
             autoComplete="new-password"
             {...form.field('password_repeat')}
@@ -67,17 +70,17 @@ export function RegisterPage() {
         </div>
         {form.formError && (
           <p className="message message-error" role="alert">
-            {form.formError}
+            {t(form.formError)}
           </p>
         )}
         <button type="submit" className="button" disabled={form.submitting}>
-          {form.submitting ? 'Creating account…' : 'Create account'}
+          {form.submitting ? t('creatingAccount') : t('registerAction')}
         </button>
       </form>
       <p>
-        Already registered?{' '}
+        {t('alreadyRegistered')}{' '}
         <Link to="/login" state={state}>
-          Sign in
+          {t('signIn')}
         </Link>
       </p>
     </section>

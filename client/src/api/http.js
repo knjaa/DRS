@@ -1,5 +1,7 @@
 // REST client. Every Engine call goes through here so the JWT header, request encoding and
 // error handling live in one place.
+import { readStored } from '../storage.js'
+
 const API_BASE = import.meta.env.VITE_API_BASE || ''
 
 /**
@@ -22,12 +24,12 @@ export const TOKEN_KEY = 'token'
 const EXPIRY_KEY = 'token_expires_at'
 
 export function getToken() {
-  return localStorage.getItem(TOKEN_KEY)
+  return readStored(TOKEN_KEY)
 }
 
 /** When the stored token expires, in ms on this device's clock, or null if unknown. */
 export function getTokenExpiry() {
-  return Number(localStorage.getItem(EXPIRY_KEY)) || null
+  return Number(readStored(EXPIRY_KEY)) || null
 }
 
 export function storeToken(token, expiresInSeconds) {

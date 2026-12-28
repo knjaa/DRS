@@ -1,0 +1,230 @@
+.spot-search,
+.spot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space);
+  max-width: none;
+}
+.spot-search .field {
+  margin: 0;
+  min-width: 0;
+}
+.spot-search .actions {
+  align-self: end;
+}
+.spot-search .field-error {
+  grid-column: 1/-1;
+}
+.spot-card,
+.spot-detail {
+  max-width: none;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.spot-card {
+  padding: 0;
+  overflow: hidden;
+}
+.spot-card > div:last-child {
+  padding: 1.1rem;
+}
+.spot-card h2 {
+  margin: 0;
+  font-size: var(--size-heading);
+}
+.spot-summary {
+  display: flex;
+  gap: var(--space-sm) 0.8rem;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.spot-summary .badge {
+  white-space: normal;
+  text-transform: capitalize;
+}
+.spot-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+}
+.spot-placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--water);
+  color: var(--on-accent);
+}
+.spot-detail {
+  margin-top: 1rem;
+}
+.spot-detail .spot-photo {
+  max-height: 26rem;
+  object-fit: contain;
+  background: var(--water);
+  margin-block: 1.5rem;
+  border-radius: var(--radius);
+}
+.spot-detail dd {
+  white-space: pre-wrap;
+}
+@media (max-width: 36rem) {
+  .spot-detail .facts {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .spot-detail dd {
+    margin-bottom: 0.85rem;
+  }
+}
+
+.location-comments,
+.location-comment {
+  border-top: var(--border);
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+}
+.location-comments h2,
+.location-comment h3 {
+  margin: 0 0 0.5rem;
+}
+.location-comment img {
+  max-width: 100%;
+  max-height: 24rem;
+  border-radius: var(--radius);
+}
+.comment-meta {
+  color: var(--muted);
+  font-size: var(--size-small);
+  margin: 0;
+}
+.comment-text {
+  white-space: pre-wrap;
+}
+.comment-form {
+  background: var(--shore);
+  padding: 1rem;
+  margin: 1rem 0;
+  border-radius: var(--radius);
+}
+.comment-form .button {
+  width: auto;
+}
+.location-editor fieldset,
+.comment-form fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.location-editor .field {
+  min-width: 0;
+}
+.location-editor textarea,
+.comment-form textarea {
+  resize: vertical;
+}
+.location-editor .actions .button {
+  width: auto;
+}
+.location-editor legend,
+.comment-form legend {
+  font-size: 1.15rem;
+  font-weight: var(--bold);
+  margin-bottom: 1rem;
+}
+.location-editor img {
+  max-width: 100%;
+  max-height: 12rem;
+  border-radius: var(--radius);
+}
+.spot-detail .actions {
+  margin-top: 1.25rem;
+}
+.favorite-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 1rem;
+  color: var(--muted);
+}
+.spot-card .button {
+  margin-top: 1rem;
+}
+.location-rating {
+  margin-top: 1.25rem;
+  border-top: var(--border);
+  padding-top: 1rem;
+  display: flex;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.location-rating fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.location-rating legend {
+  font-weight: var(--semibold);
+  padding: 0;
+  margin-bottom: 0.5rem;
+}
+.rating-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.rating-options label {
+  display: grid;
+  position: relative;
+}
+.rating-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.rating-options span {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--water);
+  border-radius: var(--radius);
+  color: var(--water-dark);
+  font-weight: var(--semibold);
+}
+.rating-options input:checked + span {
+  background: var(--active);
+  color: var(--on-active);
+  text-decoration: underline;
+}
+.rating-options input:focus-visible + span {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+.rating-options input:disabled {
+  cursor: not-allowed;
+}
+.location-rating .button {
+  width: auto;
+}
+.location-rating > div,
+.location-rating > p {
+  flex-basis: 100%;
+}
+.location-rating p {
+  margin: 0 0 0.5rem;
+}
+.location-editor {
+  overflow-wrap: anywhere;
+}
+.spot-summary strong {
+  color: var(--gold);
+}

@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from './Controls.jsx'
 
@@ -12,8 +13,11 @@ export function ImagePicker({
   name = 'image',
   validationError,
 }) {
+  const { t } = useLanguage()
+
   const id = useId()
   const input = useRef(null)
+  const [filename, setFilename] = useState('')
   const [preview, setPreview] = useState(null)
   const [error, setError] = useState('')
   useEffect(
@@ -23,45 +27,53 @@ export function ImagePicker({
     [preview],
   )
 
+  useEffect(() => {
+    input.current.setCustomValidity(t(error))
+  }, [error, t])
   function select(file) {
     const message = !file
       ? ''
       : !formats.includes(file.type)
-        ? 'Choose a JPEG, PNG or WebP image.'
+        ? 'imageType'
         : !file.size || file.size > maxBytes
-          ? 'Choose a non-empty image up to 5 MiB.'
+          ? 'imageSize'
           : ''
     if (message || !file) input.current.value = ''
-    input.current.setCustomValidity(message)
+    input.current.setCustomValidity(t(message))
     setError(message)
     const selected = message ? null : file
+    setFilename(selected?.name ?? '')
     setPreview(selected ? URL.createObjectURL(selected) : null)
     onChange(selected)
   }
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input
-        ref={input}
-        id={id}
-        type="file"
-        name={name}
-        required={required}
-        accept={formats.join(',')}
-        aria-invalid={!!(error || validationError)}
-        aria-describedby={id + '-hint'}
-        onChange={(e) => select(e.target.files[0] ?? null)}
-      />
+      <div className="file-choice">
+        <span aria-hidden="true">{t('selectFile')}</span>
+        <span aria-hidden="true">{filename || t('noFile')}</span>
+        <input
+          ref={input}
+          id={id}
+          type="file"
+          name={name}
+          required={required}
+          accept={formats.join(',')}
+          aria-invalid={!!(error || validationError)}
+          aria-describedby={id + '-hint'}
+          onChange={(e) => select(e.target.files[0] ?? null)}
+        />
+      </div>
       <p
         id={id + '-hint'}
         className={error || validationError ? 'field-error' : 'field-hint'}
         aria-live="polite"
       >
-        {error || validationError || 'JPEG, PNG or WebP · Up to 5 MiB'}
+        {t(error || validationError) || t('imageHint')}
       </p>
       {(preview || error) && (
         <div className="image-choice">
-          {preview && <img src={preview} alt={label + ' preview'} />}
+          {preview && <img src={preview} alt={t('preview', { label })} />}
           <Button
             variant="quiet"
             onClick={() => {
@@ -69,7 +81,7 @@ export function ImagePicker({
               input.current.focus()
             }}
           >
-            Clear selection
+            {t('clear')}
           </Button>
         </div>
       )}

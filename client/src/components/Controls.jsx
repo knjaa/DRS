@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useId, useRef } from 'react'
 
 export function Button({ variant = 'primary', type = 'button', buttonRef, ...props }) {
@@ -26,6 +27,8 @@ export function ConfirmDialog({
   confirmVariant = 'danger',
   disabled = false,
 }) {
+  const { t } = useLanguage()
+
   const dialog = useRef(null)
   const cancel = useRef(null)
   const heading = useId()
@@ -52,7 +55,7 @@ export function ConfirmDialog({
         <div id={description}>{children}</div>
         <div className="actions">
           <Button buttonRef={cancel} variant="quiet" onClick={() => dialog.current.close()}>
-            Cancel
+            {t('cancel')}
           </Button>
           <Button
             variant={confirmVariant}
@@ -71,37 +74,41 @@ export function ConfirmDialog({
 }
 
 export function Pagination({ page, pageSize, total, onPageChange, busy = false }) {
+  const { t, number } = useLanguage()
+
   const pages = Math.ceil(total / pageSize)
   if (!Number.isSafeInteger(pages) || pages <= 1 || !Number.isSafeInteger(page)) return null
   const current = Math.max(1, Math.min(page, pages))
   return (
-    <nav className="pagination" aria-label="Pagination">
+    <nav className="pagination" aria-label={t('pagination')}>
       <Button
         variant="quiet"
         disabled={busy || current <= 1}
         onClick={() => onPageChange(current - 1)}
       >
-        Previous
+        {t('previous')}
       </Button>
       <span role="status">
-        Page {current} of {pages}
+        {t('page')} {number(current)} {t('of')} {number(pages)}
       </span>
       <Button
         variant="quiet"
         disabled={busy || current >= pages}
         onClick={() => onPageChange(current + 1)}
       >
-        Next
+        {t('next')}
       </Button>
     </nav>
   )
 }
 
 export function PageState({ kind, children, retry }) {
+  const { t } = useLanguage()
+
   return (
     <section className={'state state-' + kind} role={kind === 'error' ? 'alert' : 'status'}>
       {children}
-      {retry && <Button onClick={retry}>Try again</Button>}
+      {retry && <Button onClick={retry}>{t('retry')}</Button>}
     </section>
   )
 }

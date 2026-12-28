@@ -1,0 +1,296 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-weight: var(--semibold);
+  padding: 0 0.5rem;
+  border: var(--border);
+  border-radius: var(--round);
+  font-size: 0.8rem;
+}
+.badge-neutral {
+  background: var(--shore);
+  color: var(--deep);
+}
+.badge-header {
+  background: var(--active);
+  color: var(--on-active);
+}
+.badge-success {
+  background: var(--success-bg);
+  color: var(--success);
+}
+.badge-error {
+  background: var(--error-bg);
+  color: var(--error);
+}
+.field,
+.street > * {
+  min-width: 0;
+}
+dialog {
+  background: var(--surface);
+  width: min(28rem, 92vw);
+  padding: 1.5rem;
+  border: none;
+  border-radius: var(--radius);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: var(--overlay);
+}
+dialog h2 {
+  margin-top: 0;
+  line-height: 1.25;
+}
+dialog .actions {
+  margin-top: 1.5rem;
+  justify-content: flex-end;
+}
+.pagination,
+.image-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+.pagination {
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.image-choice img {
+  width: min(100%, 14rem);
+  max-height: 12rem;
+  object-fit: contain;
+  border-radius: var(--radius);
+}
+.state-empty {
+  padding: 1.5rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+.state-loading {
+  color: var(--water-dark);
+  font-weight: var(--semibold);
+}
+.card {
+  box-shadow: var(--shadow);
+  max-width: 26rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  border: var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.card-wide {
+  max-width: 42rem;
+}
+
+.card > p:last-child {
+  margin: 1.25rem 0 0;
+}
+
+.state {
+  max-width: 34rem;
+  margin: 2rem auto;
+  text-align: center;
+}
+
+.state .actions {
+  justify-content: center;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid var(--water);
+  border-radius: var(--radius);
+  background: var(--water);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: var(--semibold);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--water-dark);
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.button-quiet {
+  background: transparent;
+  color: var(--water);
+}
+
+.button-quiet:hover:not(:disabled) {
+  color: var(--on-accent);
+}
+
+form .button {
+  width: 100%;
+}
+
+.link-button {
+  padding: 0.35rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.field {
+  margin-bottom: 1rem;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: var(--semibold);
+}
+
+.field input,
+.field textarea,
+.field select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.field [aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+.field-hint,
+.field-error {
+  margin: 0.25rem 0 0;
+  font-size: var(--size-small);
+}
+
+.field-hint {
+  color: var(--muted);
+}
+
+.field-error {
+  color: var(--error);
+}
+
+.field-grid,
+.street {
+  display: grid;
+  gap: 0 1rem;
+}
+
+.street {
+  grid-template-columns: 1fr 6rem;
+}
+
+@media (min-width: 38rem) {
+  .field-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.message {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius);
+  background: var(--shore);
+}
+
+.message p {
+  margin: 0;
+}
+
+.message-error {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.message-success {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+[role='timer'] {
+  font-variant-numeric: tabular-nums;
+}
+
+.button.button-danger {
+  background: var(--error);
+  border-color: var(--error);
+}
+.button.button-danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+}
+.file-choice {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  overflow-wrap: anywhere;
+}
+.file-choice span:first-child {
+  padding: 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius);
+}
+.file-choice input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  height: 100%;
+}
+.file-choice:focus-within {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+.field :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+.button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
