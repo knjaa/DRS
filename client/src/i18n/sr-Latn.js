@@ -1,4 +1,6 @@
 export default {
+  navigationMenu: 'Navigacioni meni',
+  accountMenu: 'Meni naloga',
   lengthRange: 'Unesite od {min} do {max} znakova.',
   enterTitle: 'Unesite naslov.',
   maxTitle: 'Unesite najviše 200 znakova.',

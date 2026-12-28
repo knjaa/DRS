@@ -1,5 +1,5 @@
 // The session from start to end, through the whole application.
-import { act, render, screen } from '@testing-library/react'
+import { within, act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.jsx'
@@ -25,7 +25,10 @@ const LOGIN = 'POST /auth/login'
 const LOGOUT = 'POST /auth/logout'
 const ok = (body) => ({ status: 200, body })
 
-const signOutButton = async () => (await screen.findAllByRole('button', { name: 'Sign out' }))[0]
+const signOutButton = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Account menu' }))
+  return within(screen.getByRole('banner')).getByRole('button', { name: 'Sign out' })
+}
 const signedInAs = (name) => screen.findByRole('link', { name: new RegExp(name) })
 const guestLinks = () => screen.findByRole('link', { name: 'Register' })
 
@@ -40,6 +43,37 @@ describe('session', () => {
   })
 
   afterEach(() => vi.useRealTimers())
+
+  it('restores focus on Escape and dismisses account actions on outside clicks', async () => {
+    storeToken(TOKEN.access_token, 3600)
+    fakeEngine({ [ME]: ok({ ...USER, role: 'author' }) })
+    render(<App />)
+    const trigger = await screen.findByRole('button', { name: 'Account menu' })
+    await user.click(trigger)
+    expect(screen.getByRole('link', { name: 'Add fishing location' })).toHaveAttribute(
+      'href',
+      '#/locations/new',
+    )
+    await user.tab()
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await user.click(trigger)
+    await user.click(screen.getByRole('heading'))
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('toggles mobile navigation and keeps the brand linked home', async () => {
+    fakeEngine({})
+    render(<App />)
+    expect(screen.getByRole('link', { name: 'AnglersSpot' })).toHaveAttribute('href', '#/')
+    const trigger = screen.getByRole('button', { name: 'Navigation menu' })
+    await user.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
 
   async function signIn() {
     await user.type(await screen.findByLabelText('E-mail'), 'ana@example.org')
