@@ -1,4 +1,5 @@
-import { useId } from 'react'
+import { useLanguage } from '../preferences.jsx'
+import { useId, isValidElement } from 'react'
 
 /** Labelled input (or select, when `children` holds options) with its error message. */
 export function Field({
@@ -10,6 +11,8 @@ export function Field({
   multiline = false,
   ...control
 }) {
+  const { t } = useLanguage()
+
   const id = useId()
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ')
   const props = {
@@ -36,7 +39,7 @@ export function Field({
       )}
       {error && (
         <p id={`${id}-error`} className="field-error">
-          {error}
+          {isValidElement(error) ? error : t(error)}
         </p>
       )}
     </div>

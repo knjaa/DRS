@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { listUsers, canDelete, deleteUser } from '../api/users.js'
@@ -5,6 +6,8 @@ import { pageSize } from '../api/adminValidation.js'
 import { Badge, Button, ConfirmDialog, PageState, Pagination } from '../components/Controls.jsx'
 
 function UserCard({ item, currentId, disabled, remove }) {
+  const { t, date } = useLanguage()
+
   const name = item.first_name + ' ' + item.last_name
   return (
     <article className="request-card">
@@ -12,20 +15,19 @@ function UserCard({ item, currentId, disabled, remove }) {
         <h2>
           <bdi>{name}</bdi> #{item.id}
         </h2>
-        <Badge>{item.role}</Badge>
+        <Badge>{t(item.role)}</Badge>
       </div>
       <p>
         <bdi>{item.email}</bdi>
       </p>
       <p>
-        Joined{' '}
-        <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleDateString()}</time>
+        {t('joined')} <time dateTime={item.created_at}>{date(item.created_at)}</time>
       </p>
       {canDelete(item, currentId) ? (
         <ConfirmDialog
-          trigger={'Delete #' + item.id}
-          title={'Delete account #' + item.id + '?'}
-          confirmLabel="Delete account"
+          trigger={t('deleteId') + item.id}
+          title={t('deleteAccountId') + item.id + '?'}
+          confirmLabel={t('deleteAccount')}
           disabled={disabled}
           onConfirm={() => remove(item)}
         >
@@ -35,14 +37,11 @@ function UserCard({ item, currentId, disabled, remove }) {
             </strong>{' '}
             (<bdi>{item.email}</bdi>)
           </p>
-          <p>
-            This permanently deletes the account, its fishing locations and dependent catches. This
-            cannot be undone.
-          </p>
+          <p>{t('deleteWarning')}</p>
         </ConfirmDialog>
       ) : (
         <p>
-          {currentId === item.id ? 'Your account' : 'Administrator account'} · Deletion unavailable
+          {currentId === item.id ? t('yourAccount') : t('administrator')} {t('noDelete')}
         </p>
       )}
     </article>
@@ -50,18 +49,17 @@ function UserCard({ item, currentId, disabled, remove }) {
 }
 
 function failure(status, deleting) {
-  if (status === 403) return 'Access denied. Check your permissions.'
-  if (status === 409) return 'Account conflict. Reload to check the current account state.'
-  if (status === 404 && deleting)
-    return 'Account or deletion endpoint unavailable. Reload to check the list.'
-  if ([404, 405, 501].includes(status)) return 'User management is unavailable on this server.'
-  if (status === 422 && deleting) return 'Deletion rejected. Reload to check the account.'
-  return deleting
-    ? 'Deletion not confirmed. Reload and verify the account before taking further action.'
-    : 'Could not load users.'
+  if (status === 403) return 'accessDenied'
+  if (status === 409) return 'accountConflict'
+  if (status === 404 && deleting) return 'deletionUnavailable'
+  if ([404, 405, 501].includes(status)) return 'usersUnavailable'
+  if (status === 422 && deleting) return 'deleteRejected'
+  return deleting ? 'deleteUnknown' : 'usersFailed'
 }
 
 function Directory({ currentId }) {
+  const { t } = useLanguage()
+
   const { isSessionCurrent, refreshUser } = useAuth()
   const [query, setQuery] = useState({ page: 1 })
   const [result, setResult] = useState(null)
@@ -113,7 +111,7 @@ function Directory({ currentId }) {
       if (controller.signal.aborted || !isSessionCurrent()) return
       write.current = null
       const last = Math.max(1, Math.ceil((result.total - 1) / pageSize))
-      reload(Math.min(page, last), 'Account #' + item.id + ' deleted.')
+      reload(Math.min(page, last), { key: 'deletedAccount', id: item.id })
     } catch (err) {
       if (controller.signal.aborted || !isSessionCurrent()) return
       setError(failure(err.status, true))
@@ -128,27 +126,27 @@ function Directory({ currentId }) {
     <section className="card card-wide">
       <div className="request-heading">
         <h1 ref={heading} tabIndex={-1}>
-          User management
+          {t('manageUsers')}
         </h1>
         <Button
           variant="quiet"
           disabled={saving || (!result && !error)}
           onClick={() => reload(page)}
         >
-          Reload
+          {t('reload')}
         </Button>
       </div>
       {notice && (
         <p role="status" className="message message-success">
-          {notice}
+          {t(notice)}
         </p>
       )}
-      {error && <PageState kind="error">{error}</PageState>}
-      {saving && <PageState kind="loading">Deleting account…</PageState>}
-      {!result && !error && <PageState kind="loading">Loading users…</PageState>}
+      {error && <PageState kind="error">{t(error)}</PageState>}
+      {saving && <PageState kind="loading">{t('deletingAccount')}</PageState>}
+      {!result && !error && <PageState kind="loading">{t('loadingUsers')}</PageState>}
       {result && (
         <>
-          {!result.items.length && <PageState kind="empty">No users found.</PageState>}
+          {!result.items.length && <PageState kind="empty">{t('noUsers')}</PageState>}
           {result.items.map((item) => (
             <UserCard
               key={item.id}

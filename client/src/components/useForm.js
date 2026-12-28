@@ -62,5 +62,14 @@ export function useForm({ initial, validate, submit, explain }) {
 /** The Engine's 422 `details` ({ field: [messages] }) as one message per field. */
 export function fieldDetails(error) {
   const details = error.data?.details ?? {}
-  return Object.fromEntries(Object.entries(details).map(([name, list]) => [name, list.join(' ')]))
+  return Object.fromEntries(
+    Object.entries(details).map(([name, list]) => [
+      name,
+      {
+        server: Array.isArray(list)
+          ? list.filter((item) => typeof item === 'string').join(' ')
+          : '',
+      },
+    ]),
+  )
 }

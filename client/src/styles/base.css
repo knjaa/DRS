@@ -1,0 +1,54 @@
+:root {
+  font-family: var(--font);
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--shore);
+}
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0 0 var(--space);
+  font-size: 1.6rem;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+a {
+  color: var(--water);
+}
+
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea,
+code,
+pre {
+  font: inherit;
+}
+button,
+select {
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  a,
+  button,
+  .button,
+  .rating-options span {
+    transition:
+      background-color var(--transition),
+      color var(--transition),
+      border-color var(--transition);
+  }
+}

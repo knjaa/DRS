@@ -52,9 +52,9 @@ export async function listComments(locationId, page, signal) {
 
 export function commentErrors(title, text) {
   const errors = {}
-  if (!title.trim()) errors.title = 'Enter a title.'
-  else if ([...title.trim()].length > 200) errors.title = 'Use at most 200 characters.'
-  if (!text.trim()) errors.text = 'Enter a comment.'
+  if (!title.trim()) errors.title = 'enterTitle'
+  else if ([...title.trim()].length > 200) errors.title = 'maxTitle'
+  if (!text.trim()) errors.text = 'enterComment'
   return errors
 }
 

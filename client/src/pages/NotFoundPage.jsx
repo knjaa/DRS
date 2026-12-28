@@ -1,12 +1,15 @@
+import { useLanguage } from '../preferences.jsx'
 import { Link } from 'react-router'
 
 export function NotFoundPage() {
+  const { t } = useLanguage()
+
   return (
     <section className="state">
-      <h1>Page not found</h1>
-      <p>The address may be mistyped, or the page may have moved.</p>
+      <h1>{t('notFound')}</h1>
+      <p>{t('wrongAddress')}</p>
       <Link className="button" to="/">
-        Back to home
+        {t('backHome')}
       </Link>
     </section>
   )

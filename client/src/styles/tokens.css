@@ -1,0 +1,75 @@
+@font-face {
+  font-family: Lora;
+  src: url('/fonts/lora-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Lora;
+  src: url('/fonts/lora-latin-ext.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20BF;
+}
+:root {
+  color-scheme: light;
+  --font: Lora, Georgia, serif;
+  --size-small: 0.9rem;
+  --size-heading: 1.25rem;
+  --medium: 500;
+  --semibold: 600;
+  --bold: 700;
+  --space-xs: 0.25rem;
+  --space-sm: 0.5rem;
+  --space-md: 0.75rem;
+  --space: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
+  --radius: 0.5rem;
+  --round: 1rem;
+  --border: 1px solid var(--line);
+  --transition: 150ms ease;
+  --ink: #102f21;
+  --muted: #485f51;
+  --deep: #103c29;
+  --water: #145236;
+  --water-dark: #0c3e28;
+  --on-accent: #fff;
+  --shore: #faf8f1;
+  --surface: #fffefa;
+  --line: #c7d0c2;
+  --outline: #66796b;
+  --active: #cee2bb;
+  --on-active: #102f21;
+  --gold: #815600;
+  --error: #9b2523;
+  --danger-hover: #751514;
+  --error-bg: #ffecea;
+  --success: #1d5933;
+  --success-bg: #e4f1df;
+  --notice: #fff1d6;
+  --shadow: 0 4px 18px #1233220d;
+  --overlay: #0c191bb0;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #f5f5f0;
+  --muted: #b8c5bf;
+  --deep: var(--ink);
+  --water: #9dd6af;
+  --water-dark: #bce9c8;
+  --on-accent: #10291b;
+  --shore: #141918;
+  --surface: #222b28;
+  --line: #3b4944;
+  --outline: #91a69a;
+  --active: #9dd6af;
+  --gold: #ffd15e;
+  --error: #ffb1ac;
+  --danger-hover: #ffd1ce;
+  --error-bg: #462526;
+  --success: #b4edbf;
+  --success-bg: #163823;
+  --notice: #42361d;
+  --shadow: 0 4px 18px #0002;
+}

@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import {
@@ -18,6 +19,8 @@ import { FavoriteControl, FavoriteList } from '../components/Favorites.jsx'
 import { LocationComments } from '../components/LocationComments.jsx'
 
 function Photo({ item }) {
+  const { t } = useLanguage()
+
   const [broken, setBroken] = useState(false)
   const src = imageSource(item.image_url)
   return src && !broken ? (
@@ -29,26 +32,28 @@ function Photo({ item }) {
       onError={() => setBroken(true)}
     />
   ) : (
-    <div className="spot-photo spot-placeholder">Photo unavailable</div>
+    <div className="spot-photo spot-placeholder">{t('noPhoto')}</div>
   )
 }
 
 function Summary({ item, average = item.average_rating, count = item.favorite_count }) {
+  const { t, count: quantity, number } = useLanguage()
+
   return (
     <div className="spot-summary">
       <Badge>{item.water_type}</Badge>
-      <Badge>{item.difficulty}</Badge>
+      <Badge>{t(item.difficulty)}</Badge>
       <span>
-        Average rating <strong>{average === null ? 'Unrated' : average + ' / 5'}</strong>
+        {t('average')} <strong>{average === null ? t('unrated') : number(average) + ' / 5'}</strong>
       </span>
-      <span>
-        {count} {count === 1 ? 'favorite' : 'favorites'}
-      </span>
+      <span>{quantity('favorite', count)}</span>
     </div>
   )
 }
 
 function Details({ item, actions }) {
+  const { t, number, dateTime } = useLanguage()
+
   const heading = useRef(null)
   const [average, setAverage] = useState(item.average_rating)
   const [count, setCount] = useState(item.favorite_count)
@@ -69,40 +74,43 @@ function Details({ item, actions }) {
       {actions}
       <Photo key={item.image_url} item={item} />
       <dl className="facts">
-        <dt>Location ID</dt>
+        <dt>{t('locationId')}</dt>
         <dd>#{item.id}</dd>
-        <dt>Author</dt>
-        <dd>User #{item.author_id}</dd>
-        <dt>Latitude</dt>
-        <dd>{item.latitude}</dd>
-        <dt>Longitude</dt>
-        <dd>{item.longitude}</dd>
-        <dt>Target fish</dt>
-        <dd>{item.target_fish.join(', ')}</dd>
-        <dt>Season</dt>
-        <dd>{item.season ?? 'Not specified'}</dd>
-        <dt>Time of day</dt>
-        <dd>{item.time_of_day ?? 'Not specified'}</dd>
-        <dt>Trip duration</dt>
-        <dd>{item.trip_duration ?? 'Not specified'}</dd>
-        <dt>Recommended anglers</dt>
-        <dd>{item.recommended_anglers ?? 'Not specified'}</dd>
-        <dt>Equipment and bait</dt>
-        <dd>{item.equipment ?? 'Not specified'}</dd>
-        <dt>Fishing technique</dt>
-        <dd>{item.technique_steps ?? 'Not specified'}</dd>
-        <dt>Tags</dt>
-        <dd>{item.tags.join(', ') || 'None'}</dd>
-        <dt>Published</dt>
+        <dt>{t('authorLabel')}</dt>
         <dd>
-          <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+          {t('userNumber')}
+          {item.author_id}
         </dd>
-        <dt>Updated</dt>
+        <dt>{t('latitude')}</dt>
+        <dd>{number(item.latitude)}</dd>
+        <dt>{t('longitude')}</dt>
+        <dd>{number(item.longitude)}</dd>
+        <dt>{t('targetFish')}</dt>
+        <dd>{item.target_fish.join(', ')}</dd>
+        <dt>{t('season')}</dt>
+        <dd>{item.season ?? t('unspecified')}</dd>
+        <dt>{t('daytime')}</dt>
+        <dd>{item.time_of_day ?? t('unspecified')}</dd>
+        <dt>{t('duration')}</dt>
+        <dd>{item.trip_duration ?? t('unspecified')}</dd>
+        <dt>{t('anglers')}</dt>
+        <dd>{item.recommended_anglers ? number(item.recommended_anglers) : t('unspecified')}</dd>
+        <dt>{t('equipment')}</dt>
+        <dd>{item.equipment ?? t('unspecified')}</dd>
+        <dt>{t('technique')}</dt>
+        <dd>{item.technique_steps ?? t('unspecified')}</dd>
+        <dt>{t('tags')}</dt>
+        <dd>{item.tags.join(', ') || t('none')}</dd>
+        <dt>{t('published')}</dt>
+        <dd>
+          <time dateTime={item.created_at}>{dateTime(item.created_at)}</time>
+        </dd>
+        <dt>{t('updated')}</dt>
         <dd>
           {item.updated_at ? (
-            <time dateTime={item.updated_at}>{new Date(item.updated_at).toLocaleString()}</time>
+            <time dateTime={item.updated_at}>{dateTime(item.updated_at)}</time>
           ) : (
-            'No updates'
+            t('noUpdates')
           )}
         </dd>
       </dl>
@@ -112,6 +120,8 @@ function Details({ item, actions }) {
 }
 
 function Results({ data, query, changePage, region, remove, busy }) {
+  const { t, count: quantity } = useLanguage()
+
   const count = useRef(null)
   useEffect(() => {
     if (document.activeElement === region.current) count.current?.focus()
@@ -119,14 +129,14 @@ function Results({ data, query, changePage, region, remove, busy }) {
   if (!data.items.length)
     return (
       <PageState kind="empty">
-        {data.total ? 'This page is empty.' : 'No fishing locations found.'}
-        {data.total > 0 && <Button onClick={() => changePage(1)}>First page</Button>}
+        {data.total ? t('emptyPage') : t('noLocations')}
+        {data.total > 0 && <Button onClick={() => changePage(1)}>{t('firstPage')}</Button>}
       </PageState>
     )
   return (
     <>
       <p role="status" ref={count} tabIndex={-1}>
-        {data.total} {data.total === 1 ? 'location' : 'locations'}
+        {quantity('location', data.total)}
       </p>
       <div className="spot-grid">
         {data.items.map((item) => (
@@ -147,10 +157,10 @@ function Results({ data, query, changePage, region, remove, busy }) {
                 <Button
                   variant="quiet"
                   disabled={busy}
-                  aria-label={'Remove ' + item.name + ' from favorites'}
+                  aria-label={t('remove') + ' ' + item.name + ' ' + t('fromFavorites')}
                   onClick={() => remove(item.id)}
                 >
-                  Remove from favorites
+                  {t('removeFavorite')}
                 </Button>
               )}
             </div>
@@ -170,6 +180,8 @@ function Results({ data, query, changePage, region, remove, busy }) {
 
 // Keyed by the requested path so previous results never render under a new URL.
 function LocationRead({ path, children }) {
+  const { t } = useLanguage()
+
   const [attempt, retry] = useState(0)
   const [state, setState] = useState(null)
   useEffect(() => {
@@ -184,16 +196,16 @@ function LocationRead({ path, children }) {
     )
     return () => controller.abort()
   }, [path, attempt])
-  if (!state) return <PageState kind="loading">Loading location data…</PageState>
+  if (!state) return <PageState kind="loading">{t('loadingLocation')}</PageState>
   if (state.data) return children(state.data)
   const message =
     state.status === 404 && path.startsWith('/')
-      ? 'Location not found or unavailable.'
+      ? 'locationMissing'
       : [404, 405, 501].includes(state.status)
-        ? 'Fishing locations are unavailable on this server.'
+        ? 'locationsUnavailable'
         : state.status === 422
-          ? 'Check the location or search parameters.'
-          : 'Could not load location data.'
+          ? 'checkSearch'
+          : 'loadLocationFailed'
   return (
     <PageState
       kind="error"
@@ -202,12 +214,14 @@ function LocationRead({ path, children }) {
         retry(attempt + 1)
       }}
     >
-      {message}
+      {t(message)}
     </PageState>
   )
 }
 
 export function LocationPage() {
+  const { t } = useLanguage()
+
   const { user, generation } = useAuth()
   const from = locationId(useLocation().state?.favoritesPage)
   const id = locationId(useParams().locationId)
@@ -215,9 +229,9 @@ export function LocationPage() {
   return (
     <>
       {from && (user?.role === ROLES.READER || user?.role === ROLES.AUTHOR) ? (
-        <Link to={'/favorites?page=' + from}>Back to favorites</Link>
+        <Link to={'/favorites?page=' + from}>{t('backFavorites')}</Link>
       ) : (
-        <Link to={'/locations?' + locationQuery(params)}>Back to locations</Link>
+        <Link to={'/locations?' + locationQuery(params)}>{t('backLocations')}</Link>
       )}
       {id ? (
         <LocationRead path={'/' + id} key={[id, generation, user?.id, user?.role].join(':')}>
@@ -232,13 +246,15 @@ export function LocationPage() {
           }
         </LocationRead>
       ) : (
-        <PageState kind="error">Invalid location ID.</PageState>
+        <PageState kind="error">{t('invalidLocation')}</PageState>
       )}
     </>
   )
 }
 
 export function FavoritesPage() {
+  const { t } = useLanguage()
+
   const { user, generation } = useAuth()
   const [params, setParams] = useSearchParams()
   const page = locationId(params.get('page')) || 1
@@ -248,8 +264,8 @@ export function FavoritesPage() {
     setParams({ page: String(next) }, { replace })
   }
   return (
-    <section ref={region} tabIndex={-1} aria-label="Favorite locations">
-      <h1>My favorites</h1>
+    <section ref={region} tabIndex={-1} aria-label={t('favoriteLocations')}>
+      <h1>{t('myFavorites')}</h1>
       <FavoriteList
         key={[generation, user.id, user.role, page].join(':')}
         page={page}
@@ -270,9 +286,18 @@ export function FavoritesPage() {
 }
 
 function Search({ query, apply }) {
+  const { t, option } = useLanguage()
+
   const [error, setError] = useState(null)
   const fieldError = (name) =>
-    error?.name === name ? <span role="alert">{error.message}</span> : null
+    error?.name === name ? (
+      <span role="alert">
+        {t('searchLimit', {
+          field: t({ q: 'locationName', water_type: 'waterType', species: 'fishSpecies' }[name]),
+          max: error.max,
+        })}
+      </span>
+    ) : null
   function submit(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -281,7 +306,7 @@ function Search({ query, apply }) {
         const field = event.currentTarget.elements.namedItem(name)
         setError({
           name,
-          message: field.labels[0].textContent + ' must be at most ' + max + ' characters.',
+          max,
         })
         field.focus()
         return
@@ -294,7 +319,7 @@ function Search({ query, apply }) {
   return (
     <form
       role="search"
-      aria-label="Fishing locations"
+      aria-label={t('fishingLocations')}
       className="card spot-search"
       onSubmit={submit}
     >
@@ -303,48 +328,48 @@ function Search({ query, apply }) {
         type="search"
         name="q"
         error={fieldError('q')}
-        label="Location name"
+        label={t('locationName')}
         defaultValue={query.get('q') || ''}
-        placeholder="Search by name"
+        placeholder={t('searchName')}
       />
       <Field
         required={false}
         name="water_type"
         error={fieldError('water_type')}
-        label="Water type"
+        label={t('waterType')}
         defaultValue={query.get('water_type') || ''}
-        placeholder="Exact type"
+        placeholder={t('exactType')}
       />
       <Field
         required={false}
         name="species"
         error={fieldError('species')}
-        label="Fish species"
+        label={t('fishSpecies')}
         defaultValue={query.get('species') || ''}
-        placeholder="Exact species"
+        placeholder={t('exactSpecies')}
       />
       <Field
         required={false}
         name="difficulty"
-        label="Difficulty"
+        label={t('difficulty')}
         defaultValue={query.get('difficulty') || ''}
       >
-        <option value="">All levels</option>
+        <option value="">{t('allLevels')}</option>
         {difficulties.map((level) => (
           <option key={level} value={level}>
-            {level[0].toUpperCase() + level.slice(1)}
+            {option(level)}
           </option>
         ))}
       </Field>
-      <Field required={false} name="sort" label="Sort by" defaultValue={query.get('sort')}>
+      <Field required={false} name="sort" label={t('sortBy')} defaultValue={query.get('sort')}>
         {Object.entries(sorts).map(([value, label]) => (
           <option key={value} value={value}>
-            {label}
+            {t(label)}
           </option>
         ))}
       </Field>
       <div className="actions">
-        <Button type="submit">Search</Button>
+        <Button type="submit">{t('search')}</Button>
         <Button
           variant="quiet"
           onClick={(e) => {
@@ -353,7 +378,7 @@ function Search({ query, apply }) {
             apply({})
           }}
         >
-          Reset
+          {t('reset')}
         </Button>
       </div>
     </form>
@@ -361,6 +386,8 @@ function Search({ query, apply }) {
 }
 
 export function LocationsPage() {
+  const { t } = useLanguage()
+
   const { user } = useAuth()
   const region = useRef(null)
   const [params, setParams] = useSearchParams()
@@ -377,15 +404,15 @@ export function LocationsPage() {
   return (
     <section>
       <div className="request-heading">
-        <h1>Fishing locations</h1>
+        <h1>{t('fishingLocations')}</h1>
         {user?.role === ROLES.AUTHOR && (
           <Link className="button" to="/locations/new">
-            Add location
+            {t('addLocation')}
           </Link>
         )}
       </div>
       <Search key={'filters:' + params} query={query} apply={apply} />
-      <section ref={region} tabIndex={-1} aria-label="Location results">
+      <section ref={region} tabIndex={-1} aria-label={t('results')}>
         <LocationRead path={'?' + query} key={'results:' + query}>
           {(data) => <Results data={data} query={query} changePage={changePage} region={region} />}
         </LocationRead>

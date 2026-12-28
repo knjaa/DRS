@@ -1,10 +1,14 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useState } from 'react'
+import { describeError } from '../api/errors.js'
 import { api } from '../api/http.js'
 import { socket } from '../api/socket.js'
 
 // Development only (see ../diagnostics.js): shows Engine health and demonstrates the
 // Client -> Engine (REST) -> Redis queue -> Worker -> Engine (Socket.IO) -> Client round trip.
 export function DiagnosticsPage() {
+  const { t, time, language } = useLanguage()
+
   const [health, setHealth] = useState(null)
   const [sid, setSid] = useState(() => (socket.connected ? socket.id : null))
   const [events, setEvents] = useState([])
@@ -13,12 +17,12 @@ export function DiagnosticsPage() {
     // A degraded Engine answers 503 with its full report; show it instead of an error.
     api('/health', { acceptStatuses: [503] })
       .then(setHealth)
-      .catch((e) => setHealth({ status: 'unreachable', error: e.message }))
+      .catch((e) =>
+        setHealth({ status: 'unreachable', failure: describeError(e), error: e.message }),
+      )
 
     const log = (name) => (payload) =>
-      setEvents((prev) =>
-        [{ name, payload, at: new Date().toLocaleTimeString() }, ...prev].slice(0, 20),
-      )
+      setEvents((prev) => [{ name, payload, at: Date.now() }, ...prev].slice(0, 20))
     const onHello = (payload) => {
       setSid(payload.sid)
       log('system:hello')(payload)
@@ -36,30 +40,53 @@ export function DiagnosticsPage() {
   }, [])
 
   const ping = async () => {
-    const at = new Date().toLocaleTimeString()
+    const at = Date.now()
     const payload = await api('/system/ping', { method: 'POST', body: { sid } }).catch((e) => ({
-      error: e.message,
+      failure: describeError(e),
     }))
     setEvents((prev) => [{ name: 'POST /api/system/ping', payload, at }, ...prev])
   }
 
   return (
     <section className="diagnostics">
-      <h1>Diagnostics</h1>
-      <p>Checks of the running stack, for development only.</p>
+      <h1>{t('diagnostics')}</h1>
+      <p>{t('development')}</p>
 
-      <h2>Engine health</h2>
-      <pre data-testid="health">{health ? JSON.stringify(health, null, 2) : 'loading…'}</pre>
+      <h2>{t('health')}</h2>
+      <pre data-testid="health">
+        {health?.failure
+          ? JSON.stringify(
+              {
+                status: health.status,
+                error: language === 'en' ? health.error : t(health.failure),
+              },
+              null,
+              2,
+            )
+          : health
+            ? JSON.stringify(health, null, 2)
+            : t('loading')}
+      </pre>
 
-      <h2>Worker round trip</h2>
-      <p>Socket: {sid ? <code>connected ({sid})</code> : 'connecting…'}</p>
+      <h2>{t('worker')}</h2>
+      <p>
+        {t('socket')}{' '}
+        {sid ? (
+          <code>
+            {t('connected')} ({sid})
+          </code>
+        ) : (
+          t('connecting')
+        )}
+      </p>
       <button type="button" className="button" onClick={ping} disabled={!sid}>
-        Ping worker
+        {t('ping')}
       </button>
       <ul>
         {events.map((e, i) => (
           <li key={i}>
-            <code>{e.at}</code> <strong>{e.name}</strong> <code>{JSON.stringify(e.payload)}</code>
+            <code>{time(e.at)}</code> <strong>{e.name}</strong>{' '}
+            <code>{e.payload?.failure ? t(e.payload.failure) : JSON.stringify(e.payload)}</code>
           </li>
         ))}
       </ul>

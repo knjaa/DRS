@@ -1,19 +1,20 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { rateLocation, readLocations } from '../api/locations.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { Button } from './Controls.jsx'
 
 function failure(status) {
-  if (status === 403) return 'You do not have permission to rate this location.'
-  if ([404, 405, 501].includes(status))
-    return 'Rating is unavailable for this location on this server.'
-  if ([400, 415, 422].includes(status))
-    return 'The server rejected this rating. Choose a value from 1 to 5.'
-  return 'Rating not confirmed. Reload the location before submitting again.'
+  if (status === 403) return 'ratingDenied'
+  if ([404, 405, 501].includes(status)) return 'ratingUnavailable'
+  if ([400, 415, 422].includes(status)) return 'ratingRejected'
+  return 'ratingUnconfirmed'
 }
 
 // The parent mounts a fresh form for each location, identity and session.
 export function LocationRating({ item, onAverage }) {
+  const { t } = useLanguage()
+
   const { isSessionCurrent, refreshUser } = useAuth()
   const [selected, setSelected] = useState(null)
   const [confirmed, setConfirmed] = useState(null)
@@ -30,7 +31,7 @@ export function LocationRating({ item, onAverage }) {
       return
     if (!isSessionCurrent()) {
       setPhase('blocked')
-      setError('Session changed. Reload the location.')
+      setError('locationSession')
       return
     }
     const controller = new AbortController()
@@ -75,7 +76,7 @@ export function LocationRating({ item, onAverage }) {
       }}
     >
       <fieldset disabled={disabled}>
-        <legend>Rate this location</legend>
+        <legend>{t('rate')}</legend>
         <div className="rating-options">
           {[1, 2, 3, 4, 5].map((value) => (
             <label key={value}>
@@ -95,26 +96,31 @@ export function LocationRating({ item, onAverage }) {
         </div>
       </fieldset>
       <Button type="submit" disabled={disabled || !selected || selected === confirmed}>
-        {confirmed ? 'Update rating' : 'Save rating'}
+        {confirmed ? t('updateRating') : t('saveRating')}
       </Button>
       <div role="status" aria-live="polite" aria-atomic="true">
-        {confirmed !== null && <p>Last confirmed rating: {confirmed} / 5</p>}
-        {phase === 'saving' && <p>Saving rating…</p>}
-        {phase === 'refreshing' && <p>Refreshing average…</p>}
+        {confirmed !== null && (
+          <p>
+            {t('lastRating')} {confirmed} / 5
+          </p>
+        )}
+        {phase === 'saving' && <p>{t('savingRating')}</p>}
+        {phase === 'refreshing' && <p>{t('refreshingAverage')}</p>}
       </div>
       {stale && !busy && (
         <div>
           <p role="alert">
-            {selected === confirmed && 'Rating saved. '}The displayed average may be out of date.
+            {selected === confirmed && t('ratingSaved') + ' '}
+            {t('staleAverage')}
           </p>
           <Button variant="quiet" disabled={disabled} onClick={() => submit(true)}>
-            Refresh average
+            {t('refreshAverage')}
           </Button>
         </div>
       )}
       {error && (
         <p className="message message-error" role="alert">
-          {error}
+          {t(error)}
         </p>
       )}
     </form>

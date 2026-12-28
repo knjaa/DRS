@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { avatarSource } from '../api/profile.js'
 import { describeError } from '../api/errors.js'
@@ -10,30 +11,28 @@ import { PersonalFields } from '../components/PersonalFields.jsx'
 import { useForm } from '../components/useForm.js'
 
 function explain(error, avatar) {
-  if (error.status === 400) return { form: 'The server rejected this request. Check your input.' }
-  if ([404, 405, 501].includes(error.status))
-    return { form: 'This server does not support this update yet.' }
+  if (error.status === 400) return { form: 'badRequest' }
+  if ([404, 405, 501].includes(error.status)) return { form: 'unsupported' }
   if (error.status === 409)
-    return avatar
-      ? { form: 'Picture update conflict. Reload your account before retrying.' }
-      : { fields: { email: 'This e-mail belongs to another account.' } }
-  if (error.status === 413) return { form: 'The image exceeds the server size limit.' }
-  if (error.status === 415)
-    return { form: 'The server does not accept this file or request format.' }
+    return avatar ? { form: 'avatarConflict' } : { fields: { email: 'emailConflict' } }
+  if (error.status === 413) return { form: 'tooLarge' }
+  if (error.status === 415) return { form: 'formatRejected' }
   if (error.status === 422) {
     const fields = {}
     for (const name of profileFields) {
       const messages = error.data?.details?.[name]
-      if (Array.isArray(messages) && typeof messages[0] === 'string') fields[name] = messages[0]
+      if (Array.isArray(messages) && typeof messages[0] === 'string')
+        fields[name] = { server: messages[0] }
     }
-    return { fields, form: 'Check the submitted details or image.' }
+    return { fields, form: 'profileInvalid' }
   }
-  if (!error.status || error.status >= 500 || error.status < 300)
-    return { form: 'Update not confirmed. Reload your account before retrying.' }
+  if (!error.status || error.status >= 500 || error.status < 300) return { form: 'profileUnknown' }
   return { form: describeError(error) }
 }
 
 function Editor({ avatar, finish }) {
+  const { t } = useLanguage()
+
   const { user, saveProfile } = useAuth()
   const [original] = useState(() =>
     Object.fromEntries(profileFields.map((name) => [name, user[name]])),
@@ -61,7 +60,7 @@ function Editor({ avatar, finish }) {
         const confirmed = await saveProfile(changes, file, request.signal)
         if (request.signal.aborted) return
         if (!confirmed) throw new Error('Unconfirmed update')
-        finish(avatar ? 'Profile picture updated.' : 'Profile updated.')
+        finish(avatar ? 'avatarSaved' : 'profileSaved')
       } finally {
         pending.current = null
       }
@@ -74,52 +73,48 @@ function Editor({ avatar, finish }) {
   return (
     <form className="profile-editor" noValidate onSubmit={form.onSubmit}>
       <h2 tabIndex={-1} ref={heading}>
-        {avatar ? 'Change profile picture' : 'Edit personal details'}
+        {avatar ? t('changeAvatar') : t('editDetails')}
       </h2>
-      <p className="field-hint">
-        Saving requires server support. Changes appear only after confirmation.
-      </p>
+      <p className="field-hint">{t('saveHelp')}</p>
       <fieldset disabled={form.submitting}>
         {avatar ? (
-          <ImagePicker label="New profile picture" required onChange={setFile} />
+          <ImagePicker label={t('newAvatar')} required onChange={setFile} />
         ) : (
           <PersonalFields form={form} />
         )}
       </fieldset>
       {form.formError && (
         <p role="alert" className="message message-error">
-          {form.formError}
+          {t(form.formError)}
         </p>
       )}
       <div className="actions">
         <Button type="submit" disabled={!changed || form.submitting}>
-          {avatar ? 'Upload picture' : 'Save changes'}
+          {avatar ? t('upload') : t('save')}
         </Button>
         <Button
           variant="quiet"
           onClick={() => {
             pending.current?.abort()
-            finish(
-              form.submitting
-                ? 'Stopped waiting. Reload to check whether the server saved your changes.'
-                : '',
-            )
+            finish(form.submitting ? 'stopped' : '')
           }}
         >
-          {form.submitting ? 'Stop waiting' : 'Cancel'}
+          {form.submitting ? t('stop') : t('cancel')}
         </Button>
       </div>
-      {form.submitting && <p role="status">{avatar ? 'Uploading picture…' : 'Saving changes…'}</p>}
+      {form.submitting && <p role="status">{avatar ? t('uploading') : t('saving')}</p>}
     </form>
   )
 }
 
 function Portrait({ user, src }) {
+  const { t } = useLanguage()
+
   const [failed, setFailed] = useState(false)
   return src && !failed ? (
     <img
       className="portrait"
-      alt="Profile picture"
+      alt={t('avatar')}
       src={src}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
@@ -133,6 +128,8 @@ function Portrait({ user, src }) {
 }
 
 function Profile({ user, canEdit }) {
+  const { t, date } = useLanguage()
+
   const [mode, setMode] = useState(null)
   const [notice, setNotice] = useState('')
   const trigger = useRef(null)
@@ -147,45 +144,45 @@ function Profile({ user, canEdit }) {
   }, [mode])
   return (
     <section className="card card-wide profile">
-      <h1>Your account</h1>
+      <h1>{t('yourAccount')}</h1>
       <div className="profile-heading">
         <Portrait user={user} src={src} key={src} />
         <div>
           <h2>
             {user.first_name} {user.last_name}
           </h2>
-          <Badge>{user.role}</Badge>
+          <Badge>{t(user.role)}</Badge>
         </div>
       </div>
       {notice && (
         <p role="status" className="message">
-          {notice}
+          {t(notice)}
         </p>
       )}
       {!mode && (
         <dl className="facts">
-          <dt>E-mail</dt>
+          <dt>{t('email')}</dt>
           <dd>{user.email}</dd>
-          <dt>Date of birth</dt>
-          <dd>{user.date_of_birth}</dd>
-          <dt>Gender</dt>
-          <dd>{user.gender}</dd>
-          <dt>Country</dt>
+          <dt>{t('birthDate')}</dt>
+          <dd>{date(user.date_of_birth)}</dd>
+          <dt>{t('gender')}</dt>
+          <dd>{t(user.gender)}</dd>
+          <dt>{t('country')}</dt>
           <dd>{user.country}</dd>
-          <dt>Street</dt>
+          <dt>{t('street')}</dt>
           <dd>
             {user.street} {user.street_number}
           </dd>
-          <dt>Member since</dt>
-          <dd>{user.created_at?.slice(0, 10)}</dd>
+          <dt>{t('memberSince')}</dt>
+          <dd>{date(user.created_at)}</dd>
         </dl>
       )}
       {canEdit && (
         <div hidden={!!mode}>
           <div className="actions">
-            <Button onClick={(e) => open(e, 'details')}>Edit profile</Button>
+            <Button onClick={(e) => open(e, 'details')}>{t('editProfile')}</Button>
             <Button variant="quiet" onClick={(e) => open(e, 'avatar')}>
-              Change picture
+              {t('changePicture')}
             </Button>
           </div>
         </div>

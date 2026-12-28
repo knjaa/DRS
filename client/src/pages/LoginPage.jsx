@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { describeError } from '../api/errors.js'
@@ -16,6 +17,8 @@ const startLock = (email, seconds) => ({
 })
 
 export function LoginPage() {
+  const { t } = useLanguage()
+
   const { login } = useAuth()
   const { state } = useLocation()
   // The Engine locks an e-mail address, not the browser: { email, until, remaining } or null.
@@ -29,12 +32,12 @@ export function LoginPage() {
       if (error.status === 422) return { fields: fieldDetails(error) }
       if (error.status === 401) {
         form.setValue('password', '')
-        return { form: 'Incorrect e-mail or password.' }
+        return { form: 'badCredentials' }
       }
       if (error.status === 429) {
         form.setValue('password', '')
         if (error.retryAfter === null) {
-          return { form: 'Too many failed attempts. Please try again later.' }
+          return { form: 'tooMany' }
         }
         setLock(startLock(email, error.retryAfter))
         return {}
@@ -58,42 +61,42 @@ export function LoginPage() {
 
   return (
     <section className="card">
-      <h1>Sign in</h1>
+      <h1>{t('signIn')}</h1>
       {state?.registeredEmail && (
         <p className="message message-success" role="status">
-          Your account is ready. Sign in to continue.
+          {t('ready')}
         </p>
       )}
-      {state?.from && <p className="message">Sign in to see that page.</p>}
+      {state?.from && <p className="message">{t('loginRequired')}</p>}
       <form noValidate onSubmit={form.onSubmit}>
-        <Field label="E-mail" type="email" autoComplete="username" {...form.field('email')} />
+        <Field label={t('email')} type="email" autoComplete="username" {...form.field('email')} />
         <Field
-          label="Password"
+          label={t('password')}
           type="password"
           autoComplete="current-password"
           {...form.field('password')}
         />
         {form.formError && (
           <p className="message message-error" role="alert">
-            {form.formError}
+            {t(form.formError)}
           </p>
         )}
         {locked && (
           <div className="message message-error">
-            <p role="alert">Too many failed attempts. Sign-in for this e-mail is locked.</p>
+            <p role="alert">{t('locked')}</p>
             <p>
-              Try again in <strong role="timer">{formatTime(lock.remaining)}</strong>
+              {t('retryIn')} <strong role="timer">{formatTime(lock.remaining)}</strong>
             </p>
           </div>
         )}
         <button type="submit" className="button" disabled={form.submitting || locked}>
-          {form.submitting ? 'Signing in…' : 'Sign in'}
+          {form.submitting ? t('signingIn') : t('signIn')}
         </button>
       </form>
       <p>
-        New here?{' '}
+        {t('newHere')}{' '}
         <Link to="/register" state={state?.from ? { from: state.from } : undefined}>
-          Create an account
+          {t('createAccount')}
         </Link>
       </p>
     </section>

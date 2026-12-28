@@ -1,3 +1,4 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { changeFavorite, findFavorite, listFavorites, readLocations } from '../api/locations.js'
@@ -5,12 +6,9 @@ import { Button, PageState } from './Controls.jsx'
 import { pageSize } from '../api/adminValidation.js'
 
 function failure(status, writing) {
-  if (status === 403) return 'You do not have permission to manage favorites.'
-  if ([404, 405, 501].includes(status))
-    return 'Favorites are unavailable for this location or server.'
-  return writing
-    ? 'Favorite change not confirmed. Check your favorites before trying again.'
-    : 'Could not check favorites.'
+  if (status === 403) return 'favoritesDenied'
+  if ([404, 405, 501].includes(status)) return 'favoritesUnavailable'
+  return writing ? 'favoriteUnconfirmed' : 'favoriteCheckFailed'
 }
 
 async function refreshCount(id, member, signal, live, onCount, setStaleCount) {
@@ -81,7 +79,7 @@ function useFavorites({ page, id, onCount }) {
   async function change(target) {
     if (write.current || !result || error) return
     if (!isSessionCurrent()) {
-      setError('Session changed. Reload the page.')
+      setError('sessionChanged')
       return
     }
     const controller = new AbortController()
@@ -93,7 +91,7 @@ function useFavorites({ page, id, onCount }) {
     try {
       await changeFavorite(target, add, controller.signal)
       if (!live()) return
-      setNotice(add ? 'Added to favorites.' : 'Removed from favorites.')
+      setNotice(add ? 'added' : 'removed')
       if (id) {
         setResult({ member: add })
         await refreshCount(id, add, controller.signal, live, onCount, setStaleCount)
@@ -114,6 +112,8 @@ function useFavorites({ page, id, onCount }) {
 }
 
 export function FavoriteControl({ id, onCount }) {
+  const { t } = useLanguage()
+
   const { result, error, notice, saving, change, reload, staleCount } = useFavorites({
     id,
     onCount,
@@ -122,21 +122,21 @@ export function FavoriteControl({ id, onCount }) {
     <div className="favorite-control">
       {result && !error && (
         <Button variant="quiet" disabled={saving} onClick={() => change(id)}>
-          {result.member ? 'Remove from favorites' : 'Add to favorites'}
+          {result.member ? t('removeFavorite') : t('addFavorite')}
         </Button>
       )}
       <span role="status" aria-live="polite">
-        {error ||
+        {t(error) ||
           (saving
-            ? 'Updating favorites…'
+            ? t('savingFavorites')
             : !result
-              ? 'Checking favorites…'
-              : notice || (result.member ? 'In your favorites' : 'Not in your favorites'))}
-        {!saving && staleCount && ' Favorite count may be out of date.'}
+              ? t('checkingFavorites')
+              : t(notice) || (result.member ? t('inFavorites') : t('notInFavorites')))}
+        {!saving && staleCount && ' ' + t('staleCount')}
       </span>
       {(error || (staleCount && !saving && result)) && (
         <Button variant="quiet" onClick={reload}>
-          Check favorites
+          {t('checkFavorites')}
         </Button>
       )}
     </div>
@@ -144,6 +144,8 @@ export function FavoriteControl({ id, onCount }) {
 }
 
 export function FavoriteList({ page, changePage, children }) {
+  const { t } = useLanguage()
+
   const { result, error, notice, saving, change, reload } = useFavorites({ page })
   const last = result ? Math.max(1, Math.ceil(result.total / pageSize)) : null
   useEffect(() => {
@@ -153,24 +155,24 @@ export function FavoriteList({ page, changePage, children }) {
     <>
       {notice && (
         <p className="message message-success" role="status">
-          {notice}
+          {t(notice)}
         </p>
       )}
       {error && (
         <PageState kind="error" retry={reload}>
-          {error}
+          {t(error)}
         </PageState>
       )}
-      {saving && <PageState kind="loading">Removing favorite…</PageState>}
+      {saving && <PageState kind="loading">{t('removingFavorite')}</PageState>}
       {!error && (!result || page > last) && (
-        <PageState kind="loading">Loading favorites…</PageState>
+        <PageState kind="loading">{t('loadingFavorites')}</PageState>
       )}
       {result &&
         page <= last &&
         (result.items.length ? (
           children(result, change, saving || !!error)
         ) : (
-          <PageState kind="empty">You have no favorite locations yet.</PageState>
+          <PageState kind="empty">{t('noFavorites')}</PageState>
         ))}
     </>
   )

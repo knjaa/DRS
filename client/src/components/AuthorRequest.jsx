@@ -1,19 +1,19 @@
+import { useLanguage } from '../preferences.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { ROLES, useAuth } from '../auth/AuthContext.jsx'
 import { latestRequest, requestAuthor } from '../api/roleRequests.js'
 import { Badge, Button, ConfirmDialog, PageState } from './Controls.jsx'
 
 function failure(status, sending) {
-  if ([404, 405, 501].includes(status)) return 'Author requests are unavailable on this server.'
-  if (status === 403) return 'You do not have permission to perform this action.'
-  if (sending && status === 409)
-    return 'A request is already pending. Check its status before continuing.'
-  return sending
-    ? 'Submission not confirmed. Check your request status before trying again.'
-    : 'Could not verify your request status. Please try again.'
+  if ([404, 405, 501].includes(status)) return 'requestUnavailable'
+  if (status === 403) return 'actionDenied'
+  if (sending && status === 409) return 'alreadyPending'
+  return sending ? 'requestUnconfirmed' : 'requestCheckFailed'
 }
 
 export function AuthorRequest() {
+  const { t } = useLanguage()
+
   const { user, isSessionCurrent, refreshUser } = useAuth()
   const [state, setState] = useState({ phase: 'idle' })
   const active = useRef(null)
@@ -27,7 +27,7 @@ export function AuthorRequest() {
   async function run(sending) {
     if (active.current || (sending && !eligible)) return
     if (!isSessionCurrent()) {
-      setState({ phase: 'error', error: 'Your session changed. Reload your account.' })
+      setState({ phase: 'error', error: 'accountChanged' })
       return
     }
     const controller = new AbortController()
@@ -35,7 +35,7 @@ export function AuthorRequest() {
     const current = () => {
       if (controller.signal.aborted) return false
       if (isSessionCurrent()) return true
-      setState({ phase: 'error', error: 'Your session changed. Reload your account.' })
+      setState({ phase: 'error', error: 'accountChanged' })
       return false
     }
     setState({ phase: sending ? 'sending' : 'checking' })
@@ -55,8 +55,8 @@ export function AuthorRequest() {
 
   return (
     <section className="author-request" aria-labelledby="author-title">
-      <h2 id="author-title">Author access</h2>
-      <p>Authors can publish fishing locations. An administrator reviews each request.</p>
+      <h2 id="author-title">{t('authorAccess')}</h2>
+      <p>{t('authorHelp')}</p>
       <div className="actions">
         <Button
           variant="quiet"
@@ -64,46 +64,49 @@ export function AuthorRequest() {
           aria-disabled={busy}
           onClick={() => run(false)}
         >
-          Check request status
+          {t('checkStatus')}
         </Button>
         {eligible && (
           <ConfirmDialog
-            trigger="Request author access"
-            title="Request author access?"
-            confirmLabel="Send request"
+            trigger={t('requestAccess')}
+            title={t('confirmAccess')}
+            confirmLabel={t('sendRequest')}
             confirmVariant="primary"
             onConfirm={() => {
               checkButton.current.focus()
               run(true)
             }}
           >
-            Send your request to the administrators for review?
+            {t('requestPrompt')}
           </ConfirmDialog>
         )}
       </div>
       {busy && (
         <PageState kind="loading">
-          {phase === 'sending' ? 'Sending request…' : 'Checking request status…'}
+          {phase === 'sending' ? t('sendingRequest') : t('checkingRequest')}
         </PageState>
       )}
       {error && (
         <p className="message message-error" role="alert">
-          {error}
+          {t(error)}
         </p>
       )}
-      {phase === 'ready' && !item && (
-        <PageState kind="empty">You have no author requests.</PageState>
-      )}
+      {phase === 'ready' && !item && <PageState kind="empty">{t('noRequests')}</PageState>}
       {item && (
         <div role="status" className="message">
-          <Badge tone={item.status === 'rejected' ? 'error' : 'neutral'}>{item.status}</Badge>
+          <Badge tone={item.status === 'rejected' ? 'error' : 'neutral'}>{t(item.status)}</Badge>
           {item.status === 'pending' && (
-            <p>{state.sent ? 'Request submitted. ' : ''}Waiting for administrator review.</p>
+            <p>
+              {state.sent ? t('submittedRequest') + ' ' : ''}
+              {t('waiting')}
+            </p>
           )}
-          {item.status === 'rejected' && <p>Reason for rejection: {item.rejection_reason}</p>}
-          {item.status === 'approved' && (
-            <p>Request approved. Author access requires confirmation from your account.</p>
+          {item.status === 'rejected' && (
+            <p>
+              {t('rejection')} {item.rejection_reason}
+            </p>
           )}
+          {item.status === 'approved' && <p>{t('approvalPending')}</p>}
         </div>
       )}
     </section>
