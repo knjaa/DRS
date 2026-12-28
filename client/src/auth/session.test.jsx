@@ -59,7 +59,7 @@ describe('session', () => {
     expect(trigger).toHaveFocus()
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     await user.click(trigger)
-    await user.click(screen.getByRole('heading'))
+    await user.click(screen.getByRole('heading', { level: 1 }))
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
   })
 

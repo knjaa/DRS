@@ -89,7 +89,8 @@ describe('login page', () => {
     engine.routes['GET /users/me'] = { body: USER }
     await user.type(password(), 'example-only-123')
     await user.click(submit())
-    expect(await screen.findByText('Welcome back, Ana')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Find your next fishing spot' })
+    expect(screen.getByRole('link', { name: 'Ana reader profile' })).toBeInTheDocument()
   })
 
   it('locks only the affected e-mail address', async () => {

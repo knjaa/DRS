@@ -1,4 +1,6 @@
 export default {
+  popularTitle: 'Popular locations',
+  viewAll: 'View all',
   navigationMenu: 'Navigation menu',
   accountMenu: 'Account menu',
   lengthRange: 'Must be {min} to {max} characters long.',
@@ -194,8 +196,8 @@ export default {
   socket: 'Socket:',
   connecting: 'connecting…',
   ping: 'Ping worker',
-  headline: 'Know the water before you cast',
-  intro: 'Fishing locations, catch logs and forecasts, shared by the people who fish there.',
+  headline: 'Find your next fishing spot',
+  heroSearch: 'Search lakes, rivers or locations',
   createAccount: 'Create an account',
   locationRejected: 'The server rejected the location data. Check the fields and image.',
   signInAgain: 'Sign in again to continue.',

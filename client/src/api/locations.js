@@ -141,12 +141,12 @@ export async function listFavorites(page, signal, size = pageSize) {
 
 // There is no single-location membership endpoint. Only a complete, consistent
 // traversal can confirm absence. Never continue a scan with a different token.
-export async function findFavorite(id, signal, isCurrent) {
+export async function findFavorite(id, signal, isCurrent, loadPage = listFavorites) {
   const seen = new Set()
   let total
   for (let page = 1; ; page++) {
     if (signal.aborted || !isCurrent()) throw new Error('Session changed')
-    const data = await listFavorites(page, signal, 100)
+    const data = await loadPage(page, signal, 100)
     total ??= data.total
     if (data.total !== total || data.items.some((item) => seen.has(item.id)))
       throw new Error('Favorites changed during lookup')
