@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useLayoutEffect } from 'react'
+import { HeaderIcon } from './components/HeaderIcon.jsx'
 import { readStored } from './storage.js'
 import { locales } from './i18n/format.js'
 
@@ -44,20 +45,26 @@ export function PreferenceControls() {
   const dark = theme === 'dark'
   return (
     <div className="preferences">
-      <select
-        aria-label={t('language')}
-        value={language}
-        onChange={(event) => setLanguage(event.target.value)}
-      >
-        <option value="en" lang="en">
-          English
-        </option>
-        <option value="sr-Latn" lang="sr-Latn">
-          Srpski
-        </option>
-      </select>
+      <div className="language-choice">
+        <HeaderIcon name="globe" />
+        <span aria-hidden="true">{language === 'en' ? 'EN' : 'SR'}</span>
+        <HeaderIcon name="down" />
+        <select
+          aria-label={t('language')}
+          value={language}
+          onChange={(event) => setLanguage(event.target.value)}
+        >
+          <option value="en" lang="en">
+            English
+          </option>
+          <option value="sr-Latn" lang="sr-Latn">
+            Srpski
+          </option>
+        </select>
+      </div>
       <button type="button" aria-pressed={dark} onClick={() => setTheme(dark ? 'light' : 'dark')}>
-        {t('dark')}
+        <HeaderIcon name={dark ? 'sun' : 'moon'} />
+        <span className="header-label">{t('dark')}</span>
       </button>
     </div>
   )

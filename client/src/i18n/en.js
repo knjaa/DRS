@@ -1,4 +1,6 @@
 export default {
+  navigationMenu: 'Navigation menu',
+  accountMenu: 'Account menu',
   lengthRange: 'Must be {min} to {max} characters long.',
   enterTitle: 'Enter a title.',
   maxTitle: 'Use at most 200 characters.',

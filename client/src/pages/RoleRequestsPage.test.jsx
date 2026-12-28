@@ -346,6 +346,7 @@ it('updates the accessible header outside the request page using the shared sock
 it('clears notifications and listeners on logout', async () => {
   const { engine, user } = await connectedAdmin()
   engine.routes['POST /auth/logout'] = { status: 204 }
+  await user.click(screen.getByRole('button', { name: 'Account menu' }))
   await user.click(screen.getByText('Sign out'))
   expect(socket.listeners(event)).toHaveLength(0)
   expect(screen.queryByText('1 pending')).toBeNull()
