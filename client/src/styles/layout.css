@@ -80,8 +80,8 @@
 }
 #navigationMenu {
   gap: clamp(0.3rem, 1.3vw, 2rem);
-  font-size: clamp(1.05rem, 1.55vw, 1.6rem);
-  font-weight: var(--bold);
+  font-size: clamp(1rem, 1.4vw, 1.44rem);
+  font-weight: var(--semibold);
 }
 #navigationMenu a {
   padding: 4px clamp(0.65rem, 1.1vw, 1.3rem);
@@ -222,6 +222,8 @@
     width: 44px;
   }
   .navigation #navigationMenu {
+    font-size: clamp(1.05rem, 1.55vw, 1.6rem);
+    font-weight: var(--bold);
     position: absolute;
     top: 100%;
     left: 0;

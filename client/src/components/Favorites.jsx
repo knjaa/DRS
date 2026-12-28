@@ -25,7 +25,7 @@ async function refreshCount(id, member, signal, live, onCount, setStaleCount) {
 }
 
 // The route keys isolate both the collection and the detail control by session.
-function useFavorites({ page, id, onCount }) {
+export function useFavorites({ page, id, onCount, loadPage }) {
   const { isSessionCurrent, refreshUser } = useAuth()
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
@@ -41,7 +41,7 @@ function useFavorites({ page, id, onCount }) {
       if (!live()) return
       try {
         if (id) {
-          const found = await findFavorite(id, controller.signal, isSessionCurrent)
+          const found = await findFavorite(id, controller.signal, isSessionCurrent, loadPage)
           if (!live()) return
           if (found) {
             onCount(found.favorite_count)
@@ -66,7 +66,7 @@ function useFavorites({ page, id, onCount }) {
       controller.abort()
       write.current?.abort()
     }
-  }, [attempt, id, page, isSessionCurrent, refreshUser, onCount])
+  }, [attempt, id, page, isSessionCurrent, refreshUser, onCount, loadPage])
 
   function reload() {
     if (write.current) return

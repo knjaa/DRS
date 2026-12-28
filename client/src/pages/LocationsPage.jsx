@@ -1,14 +1,8 @@
+import { LocationRead } from '../components/LocationRead.jsx'
 import { useLanguage } from '../preferences.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
-import {
-  difficulties,
-  limits,
-  locationId,
-  locationQuery,
-  readLocations,
-  sorts,
-} from '../api/locations.js'
+import { difficulties, limits, locationId, locationQuery, sorts } from '../api/locations.js'
 import { avatarSource as imageSource } from '../api/profile.js'
 import { Badge, Button, PageState, Pagination } from '../components/Controls.jsx'
 import { Field } from '../components/Field.jsx'
@@ -175,47 +169,6 @@ function Results({ data, query, changePage, region, remove, busy }) {
         onPageChange={changePage}
       />
     </>
-  )
-}
-
-// Keyed by the requested path so previous results never render under a new URL.
-function LocationRead({ path, children }) {
-  const { t } = useLanguage()
-
-  const [attempt, retry] = useState(0)
-  const [state, setState] = useState(null)
-  useEffect(() => {
-    const controller = new AbortController()
-    readLocations(path, controller.signal).then(
-      (data) => {
-        if (!controller.signal.aborted) setState({ data })
-      },
-      (err) => {
-        if (!controller.signal.aborted) setState({ status: err.status })
-      },
-    )
-    return () => controller.abort()
-  }, [path, attempt])
-  if (!state) return <PageState kind="loading">{t('loadingLocation')}</PageState>
-  if (state.data) return children(state.data)
-  const message =
-    state.status === 404 && path.startsWith('/')
-      ? 'locationMissing'
-      : [404, 405, 501].includes(state.status)
-        ? 'locationsUnavailable'
-        : state.status === 422
-          ? 'checkSearch'
-          : 'loadLocationFailed'
-  return (
-    <PageState
-      kind="error"
-      retry={() => {
-        setState(null)
-        retry(attempt + 1)
-      }}
-    >
-      {t(message)}
-    </PageState>
   )
 }
 

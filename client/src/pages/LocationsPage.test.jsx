@@ -46,6 +46,93 @@ function setup(routes, path = '/locations') {
   return { engine, user }
 }
 
+const popular = 'GET /locations?page=1&page_size=3&sort=popular'
+const top = [
+  item,
+  { ...item, id: 5, name: 'Lake', favorite_count: 1 },
+  { ...item, id: 6, name: 'Quiet', average_rating: null, image_url: null, favorite_count: 0 },
+]
+it('links to popular locations and shows missing photos and unrated results', async () => {
+  const { user, engine } = setup({ [popular]: page(top, 9, 1, 3), [detail]: { body: item } }, '/')
+  const link = await screen.findByRole('link', { name: item.name })
+  expect(engine.calls(popular)).toHaveLength(1)
+  expect(screen.getAllByRole('article')).toHaveLength(3)
+  expect(screen.getByText('Unrated')).toBeVisible()
+  expect(screen.getByText('Photo unavailable')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /Add to favorites/ })).toBeNull()
+  expect(screen.getByRole('link', { name: 'View all' })).toHaveAttribute(
+    'href',
+    '#/locations?sort=popular',
+  )
+  await user.click(link)
+  await screen.findByRole('heading', { name: item.name })
+})
+it('rejects incorrect popularity order and can retry into an empty state', async () => {
+  const { engine, user } = setup({ [popular]: page([...top].reverse(), 3, 1, 3) }, '/')
+  await screen.findByRole('alert')
+  engine.routes[popular] = page([], 0, 1, 3)
+  await user.click(screen.getByText('Try again'))
+  expect(await screen.findByText('No fishing locations found.')).toBeVisible()
+})
+it.each(['reader', 'author'])('shares membership reads and guards writes for %s', async (role) => {
+  storeToken('jwt', 3600)
+  const lookup = 'GET /users/me/favorites?page=1&page_size=100'
+  const put = 'PUT /locations/3/favorite'
+  const wait = deferred()
+  const { engine, user } = setup(
+    {
+      [popular]: page(top, 3, 1, 3),
+      'GET /users/me': { body: { ...USER, role } },
+      [lookup]: page([top[1]], 1, 1, 100),
+      [put]: wait.promise,
+      [detail]: { body: { ...item, favorite_count: 3 } },
+    },
+    '/',
+  )
+  const button = await screen.findByRole('button', { name: /Add to favorites.*Danube/ })
+  expect(screen.getByRole('button', { name: /Remove from favorites.*Lake/ })).toBeEnabled()
+  expect(engine.calls(lookup)).toHaveLength(1)
+  expect(button.closest('a')).toBeNull()
+  await user.dblClick(button)
+  expect(engine.calls(put)).toHaveLength(1)
+  expect(button).toBeDisabled()
+  await act(async () => wait.resolve({ status: 204 }))
+  expect(await screen.findByRole('button', { name: /Remove from favorites.*Danube/ })).toBeEnabled()
+  expect(screen.getByText('3 favorites')).toBeInTheDocument()
+})
+it('keeps administrator cards read only', async () => {
+  storeToken('jwt', 3600)
+  setup(
+    { [popular]: page(top, 3, 1, 3), 'GET /users/me': { body: { ...USER, role: 'admin' } } },
+    '/',
+  )
+  await screen.findByText('admin account')
+  await screen.findByText(item.name)
+  expect(document.querySelector('.card-heart')).toBeNull()
+})
+
+it('searches from home on Enter without injecting additional filters', async () => {
+  const route = 'GET /locations?page=1&page_size=20&q=%C4%8Ca%C4%8Dak+%26+%23%2B&sort=newest'
+  const { user, engine } = setup({ [route]: page([{ ...item, name: 'Čačak & #+' }]) }, '/')
+  await user.type(screen.getByRole('searchbox'), '  Čačak & #+  {Enter}')
+  await screen.findByRole('link', { name: 'Čačak & #+' })
+  expect(engine.calls(route)).toHaveLength(1)
+})
+it('opens the unfiltered list on blank button submission and rejects oversized queries', async () => {
+  const { user, engine } = setup({ [list]: page(), [popular]: page([], 0, 1, 3) }, '/')
+  const field = screen.getByRole('searchbox')
+  const button = screen.getByRole('button', { name: 'Search' })
+  fireEvent.change(field, { target: { value: 'x'.repeat(201) } })
+  await user.click(button)
+  expect(screen.getByRole('alert')).toHaveTextContent('200')
+  expect(field).toHaveFocus()
+  expect(engine.calls(list)).toHaveLength(0)
+  fireEvent.change(field, { target: { value: '  ' } })
+  await user.click(button)
+  await screen.findByRole('link', { name: item.name })
+  expect(engine.calls(list)).toHaveLength(1)
+})
+
 it('allows guests to browse, inspect a location and return', async () => {
   const { user } = setup({ [list]: page(), [detail]: { body: item } }, '/')
   await user.click(screen.getByRole('link', { name: 'Locations' }))

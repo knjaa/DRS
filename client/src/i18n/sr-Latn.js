@@ -1,4 +1,6 @@
 export default {
+  popularTitle: 'Popularne lokacije',
+  viewAll: 'Prikaži sve',
   navigationMenu: 'Navigacioni meni',
   accountMenu: 'Meni naloga',
   lengthRange: 'Unesite od {min} do {max} znakova.',
@@ -195,8 +197,8 @@ export default {
   socket: 'Veza:',
   connecting: 'povezivanje…',
   ping: 'Proveri radni proces',
-  headline: 'Upoznajte vodu pre nego što zabacite',
-  intro: 'Ribolovne lokacije, dnevnici ulova i prognoze koje dele ribolovci.',
+  headline: 'Pronađi sledeće mesto za pecanje',
+  heroSearch: 'Pretraži jezera, reke ili lokacije',
   createAccount: 'Napravite nalog',
   locationRejected: 'Server je odbio podatke o lokaciji. Proverite polja i sliku.',
   signInAgain: 'Prijavite se ponovo za nastavak.',

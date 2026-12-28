@@ -1,19 +1,135 @@
+.content:has(> .hero) {
+  max-width: none;
+  padding: 0;
+}
 .hero {
-  max-width: 40rem;
-  padding: var(--space-xl) 0;
+  background:
+    linear-gradient(90deg, #07150e61, transparent 66%),
+    url('/angler.webp') 50% 51% / cover no-repeat #183529;
+  min-height: clamp(400px, 30vw, 480px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(24px, 2.5vw, 40px);
+  padding: 2rem 4.2%;
+  color: white;
 }
-
 .hero h1 {
-  font-size: clamp(1.9rem, 6vw, 3rem);
-  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: clamp(3rem, 4.85vw, 5.5rem);
+  line-height: 1.03;
+  max-width: 8em;
+  letter-spacing: -0.025em;
+  text-shadow: 0 2px 8px #0009;
 }
-
-.hero p {
-  margin: 0 0 var(--space-lg);
-  font-size: 1.1rem;
-  color: var(--muted);
+.hero:lang(sr) h1 {
+  max-width: 9em;
+  font-size: clamp(2.7rem, 4.4vw, 5rem);
 }
-
+.hero form {
+  width: min(45vw, 48rem);
+  min-width: min(100%, 30rem);
+}
+.hero-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  border: 2px solid white;
+  border-radius: var(--round);
+  background: white;
+  color: var(--ink);
+  padding: 3px 3px 3px var(--space);
+  box-shadow: 0 3px 12px #0004;
+  font-size: clamp(1rem, 1.55vw, 1.55rem);
+}
+.hero-search input {
+  min-width: 0;
+  flex: 1;
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
+  min-height: 44px;
+  font-weight: var(--medium);
+}
+.hero-search input::placeholder {
+  color: inherit;
+  opacity: 0.88;
+}
+.hero-search button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--deep);
+  color: var(--on-accent);
+  padding: 0.45em 1.1em;
+  min-height: 48px;
+  font-weight: var(--bold);
+}
+[data-theme='dark'] .hero-search {
+  background: var(--shore);
+}
+[data-theme='dark'] .hero-search button {
+  background: var(--water);
+}
+.hero-search button:hover {
+  background: var(--water-dark);
+}
+.hero-search :focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 0;
+}
+#hero-error {
+  background: var(--error-bg);
+  color: var(--error);
+  padding: var(--space-sm);
+  border-radius: var(--radius);
+  margin: var(--space-sm) 0 0;
+}
+@media (max-width: 56rem) {
+  .hero {
+    background-position: 77% center;
+  }
+  .hero form {
+    width: 62%;
+  }
+}
+@media (max-width: 44rem) {
+  .hero {
+    justify-content: space-between;
+    min-height: clamp(390px, 90vw, 440px);
+    padding: 1.75rem 4%;
+    background-image: linear-gradient(#091711b8, transparent 48%), url('/angler.webp');
+    background-position: 84% center;
+  }
+  .hero h1,
+  .hero:lang(sr) h1 {
+    font-size: clamp(2rem, 9.8vw, 3rem);
+  }
+  .hero form {
+    width: 100%;
+  }
+  .hero-search {
+    padding-left: 8px;
+    gap: 6px;
+  }
+  .hero-search input::placeholder {
+    font-size: 0.875rem;
+  }
+  .hero-search > svg {
+    width: 21px;
+  }
+  .hero-search button {
+    min-width: 48px;
+    padding: 8px;
+  }
+  .hero-search button span {
+    display: none;
+  }
+}
 .diagnostics pre,
 .diagnostics li {
   overflow-wrap: anywhere;
