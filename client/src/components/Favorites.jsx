@@ -189,13 +189,7 @@ export function FavoriteList({ page, changePage, children }) {
       {!error && (!result || page > last) && (
         <PageState kind="loading">{t('loadingFavorites')}</PageState>
       )}
-      {result &&
-        page <= last &&
-        (result.items.length ? (
-          children(result, change, saving || !!error)
-        ) : (
-          <PageState kind="empty">{t('noFavorites')}</PageState>
-        ))}
+      {result && page <= last && children(result, change, saving || !!error)}
     </>
   )
 }

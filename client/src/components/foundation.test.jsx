@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -148,4 +148,31 @@ it.each([
   expect(input).toBeInvalid()
   expect(change).toHaveBeenCalledWith(null)
   expect(screen.queryByRole('img')).toBeNull()
+})
+
+it('prevents file navigation, rejects multiple drops and restores the original after removal', async () => {
+  const user = userEvent.setup()
+  const change = vi.fn()
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:drop')
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  render(
+    <ImagePicker label="Photo" onChange={change}>
+      <img alt="Original" src="/old.jpg" />
+    </ImagePicker>,
+  )
+  const area = screen.getByAltText('Original').parentElement
+  const file = new File(['test'], 'lake.png', { type: 'image/png' })
+  const dataTransfer = { types: ['Files'], files: [file] }
+  expect(fireEvent.drop(document.body, { dataTransfer })).toBe(false)
+  fireEvent.dragOver(area, { dataTransfer })
+  expect(area).toHaveClass('dragging')
+  fireEvent.drop(area, { dataTransfer: { ...dataTransfer, files: [file, file] } })
+  expect(screen.getByText('Choose one photo at a time.')).toBeVisible()
+  expect(change).toHaveBeenLastCalledWith(null)
+  fireEvent.drop(area, { dataTransfer })
+  expect(change).toHaveBeenLastCalledWith(file)
+  expect(screen.getByAltText('Photo preview')).toBeVisible()
+  await user.click(screen.getByText('Clear selection'))
+  expect(screen.getByAltText('Original')).toBeVisible()
+  expect(revoke).toHaveBeenCalledWith('blob:drop')
 })

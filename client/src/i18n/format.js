@@ -12,6 +12,13 @@ const fieldMessages = new Map([
   [en.pastDate, 'pastDate'],
   ['Must be one of: male, female, other.', 'chooseOption'],
 ])
+const waterLabels = new Map([
+  ['lake', 'waterLake'],
+  ['river', 'waterRiver'],
+  ['canal', 'waterCanal'],
+  ['sea', 'waterSea'],
+  ['gravel pit', 'waterPit'],
+])
 function locale(language, messages) {
   const numbers = new Intl.NumberFormat(language, { maximumSignificantDigits: 17 })
   const plural = new Intl.PluralRules(language)
@@ -45,6 +52,10 @@ function locale(language, messages) {
     t,
     count,
     option,
+    waterLabel(value) {
+      const key = waterLabels.get(value.toLowerCase())
+      return language === 'sr-Latn' && key ? t(key) : value
+    },
     number: numbers.format,
     dateTime: (value) => dateTime.format(new Date(value)),
     date: (value) => (value ? day.format(new Date(value)) : ''),

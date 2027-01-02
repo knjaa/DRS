@@ -663,59 +663,9 @@
   position: relative;
   min-width: 0;
 }
-.editor-photo > img,
-.editor-photo .image-choice img {
-  display: block;
-  width: 100%;
+.editor-photo .photo-drop img {
   height: clamp(11rem, 16vw, 15rem);
-  max-height: none;
   object-fit: cover;
-  border-radius: var(--round);
-}
-.editor-photo .image-choice {
-  margin: 0;
-  position: relative;
-}
-.editor-photo .field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-.editor-photo .field:has(.image-choice img) .image-choice {
-  order: -1;
-}
-.editor-photo .file-choice span:first-child {
-  font-weight: 600;
-  border-radius: var(--radius);
-}
-.editor-photo:not(:has(img)) .file-choice {
-  border: 1px dashed var(--outline);
-  border-radius: var(--round);
-  padding: 1rem;
-  justify-content: center;
-  min-height: 8rem;
-  background: var(--shore);
-}
-.editor-photo .field-hint {
-  margin: 0;
-}
-.editor-photo:has(img) .file-choice {
-  position: absolute;
-  right: 12px;
-  top: 12px;
-  max-width: 90%;
-  border-radius: var(--radius);
-}
-.editor-photo:has(img) .file-choice span:nth-child(2) {
-  display: none;
-}
-.editor-photo:has(img) .image-choice button {
-  position: absolute;
-  width: auto;
-  max-width: calc(100% - 24px);
-  bottom: 12px;
-  right: 12px;
-  background: var(--surface);
 }
 .badge-input {
   padding: 0.3rem 0.6rem;
@@ -1004,4 +954,29 @@
 }
 .coordinate-map .leaflet-control-attribution a {
   color: #10543c;
+}
+
+.favorites-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--space);
+  background: var(--surface);
+  padding: clamp(2rem, 6vw, 6rem) var(--space);
+  border: var(--border);
+  border-radius: var(--round);
+}
+.favorites-empty svg {
+  width: 4rem;
+  height: 4rem;
+  padding: 1rem;
+  background: var(--active);
+  color: var(--on-active);
+  border-radius: 50%;
+}
+.favorites-empty :is(h2, p) {
+  margin: 0;
+}
+.favorites-list > p[role='status'] {
+  margin-block: var(--space);
 }

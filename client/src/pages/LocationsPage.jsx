@@ -1,4 +1,4 @@
-import { LocationCard } from '../components/LocationCard.jsx'
+import { Heart, LocationCard } from '../components/LocationCard.jsx'
 import { LocationRead } from '../components/LocationRead.jsx'
 import { useLanguage } from '../preferences.jsx'
 import { useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react'
@@ -12,7 +12,7 @@ import {
   sorts,
 } from '../api/locations.js'
 import { avatarSource as imageSource } from '../api/profile.js'
-import { Badge, Button, PageState, Pagination } from '../components/Controls.jsx'
+import { Button, PageState } from '../components/Controls.jsx'
 import { Field } from '../components/Field.jsx'
 import { ROLES, useAuth } from '../auth/AuthContext.jsx'
 import { LocationManager } from './LocationManager.jsx'
@@ -38,21 +38,6 @@ function Photo({ item }) {
   )
 }
 
-function Summary({ item, average = item.average_rating, count = item.favorite_count }) {
-  const { t, count: quantity, number } = useLanguage()
-
-  return (
-    <div className="spot-summary">
-      <Badge>{item.water_type}</Badge>
-      <Badge>{t(item.difficulty)}</Badge>
-      <span>
-        {t('average')} <strong>{average === null ? t('unrated') : number(average) + ' / 5'}</strong>
-      </span>
-      <span>{quantity('favorite', count)}</span>
-    </div>
-  )
-}
-
 const icons = {
   waterType: 'M12 2C10 6 5 11 5 15a7 7 0 0 0 14 0c0-4-5-9-7-13Z',
   difficulty: 'M1 19 7 9l3 3 5-8 8 15H1ZM12 9l3 2 3-2M9 11l3 4',
@@ -64,9 +49,9 @@ const icons = {
 }
 
 function QuickFacts({ item }) {
-  const { t, number } = useLanguage()
+  const { t, number, waterLabel } = useLanguage()
   const facts = {
-    waterType: item.water_type,
+    waterType: waterLabel(item.water_type),
     difficulty: t(item.difficulty),
     season: item.season,
     daytime: item.time_of_day,
@@ -294,7 +279,7 @@ function ListingCards({ items, query }) {
   )
 }
 
-function ListingPages({ data, changePage }) {
+function ListingPages({ data, changePage, busy }) {
   const { t, number } = useLanguage()
   const { page, page_size, total } = data
   const last = Math.ceil(total / page_size)
@@ -305,13 +290,14 @@ function ListingPages({ data, changePage }) {
       <span className="header-label" role="status">
         {t('page')} {number(page)} {t('of')} {number(last)}
       </span>
-      <button type="button" disabled={page === 1} onClick={() => changePage(page - 1)}>
+      <button type="button" disabled={busy || page === 1} onClick={() => changePage(page - 1)}>
         <span className="header-label">{t('previous')}</span>
         <span aria-hidden="true">‹</span>
       </button>
       {Array.from({ length: Math.min(5, last) }, (_, index) => start + index).map((n) => (
         <button
           key={n}
+          disabled={busy}
           type="button"
           aria-label={t('page') + ' ' + number(n)}
           aria-current={page === n ? 'page' : undefined}
@@ -322,7 +308,7 @@ function ListingPages({ data, changePage }) {
           {number(n)}
         </button>
       ))}
-      <button type="button" disabled={page === last} onClick={() => changePage(page + 1)}>
+      <button type="button" disabled={busy || page === last} onClick={() => changePage(page + 1)}>
         <span className="header-label">{t('next')}</span>
         <span aria-hidden="true">›</span>
       </button>
@@ -338,6 +324,20 @@ function Results({ data, query, changePage, region, remove, busy }) {
   useEffect(() => {
     if (document.activeElement === region.current) count.current?.focus()
   }, [region])
+  if (remove && !data.total)
+    return (
+      <div className="favorites-empty">
+        <Heart />
+        <p role="status" ref={count} tabIndex={-1}>
+          {quantity('location', 0)}
+        </p>
+        <h2>{t('noFavorites')}</h2>
+        <p>{t('saveHint')}</p>
+        <Link className="button button-primary" to="/locations">
+          {t('browseLocations')}
+        </Link>
+      </div>
+    )
   if (!data.items.length)
     return (
       <PageState kind="empty">
@@ -350,55 +350,26 @@ function Results({ data, query, changePage, region, remove, busy }) {
       <p role="status" ref={count} tabIndex={-1}>
         {quantity('location', data.total)}
       </p>
-      {!remove ? (
-        <>
-          <ListingCards
-            key={[generation, user?.id, user?.role].join(':')}
-            items={data.items}
-            query={query}
-          />
-          <ListingPages data={data} changePage={changePage} />
-        </>
+      {remove ? (
+        <div className="popular-grid">
+          {data.items.map((item) => (
+            <LocationCard
+              key={item.id}
+              item={item}
+              favoritesPage={data.page}
+              remove={remove}
+              busy={busy}
+            />
+          ))}
+        </div>
       ) : (
-        <>
-          <div className="spot-grid">
-            {data.items.map((item) => (
-              <article key={item.id} className="card spot-card">
-                <Photo item={item} />
-                <div>
-                  <h2>
-                    <Link
-                      to={'/locations/' + item.id + (remove ? '' : '?' + query)}
-                      state={remove ? { favoritesPage: data.page } : null}
-                    >
-                      {item.name}
-                    </Link>
-                  </h2>
-                  <p>{item.target_fish.join(', ')}</p>
-                  <Summary item={item} />
-                  {remove && (
-                    <Button
-                      variant="quiet"
-                      disabled={busy}
-                      aria-label={t('remove') + ' ' + item.name + ' ' + t('fromFavorites')}
-                      onClick={() => remove(item.id)}
-                    >
-                      {t('removeFavorite')}
-                    </Button>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-          <Pagination
-            page={data.page}
-            pageSize={data.page_size}
-            total={data.total}
-            busy={busy}
-            onPageChange={changePage}
-          />
-        </>
+        <ListingCards
+          key={[generation, user?.id, user?.role].join(':')}
+          items={data.items}
+          query={query}
+        />
       )}
+      <ListingPages data={data} changePage={changePage} busy={busy} />
     </>
   )
 }
@@ -454,8 +425,15 @@ export function FavoritesPage() {
     setParams({ page: String(next) }, { replace })
   }
   return (
-    <section ref={region} tabIndex={-1} aria-label={t('favoriteLocations')}>
-      <h1>{t('myFavorites')}</h1>
+    <section
+      className="location-listing favorites-list"
+      ref={region}
+      tabIndex={-1}
+      aria-label={t('favoriteLocations')}
+    >
+      <div className="listing-heading">
+        <h1>{t('myFavorites')}</h1>
+      </div>
       <FavoriteList
         key={[generation, user.id, user.role, page].join(':')}
         page={page}

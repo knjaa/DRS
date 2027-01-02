@@ -90,6 +90,10 @@ it('uses localized fallback text and preserves user input literally', () => {
 })
 it('formats dates, numbers and counts without changing stored data', () => {
   const locale = locales['sr-Latn']
+  expect(locale.waterLabel('Lake')).toBe('Jezero')
+  expect(locale.waterLabel('river')).toBe('Reka')
+  expect(locale.waterLabel('Lake Perućac')).toBe('Lake Perućac')
+  expect(locales.en.waterLabel('river')).toBe('river')
   expect(locale.number(4.25)).toBe('4,25')
   expect(locales.en.number(4.25)).toBe('4.25')
   expect(locale.date('2025-12-15')).toMatch(/15.*(dec|12).*2025/i)

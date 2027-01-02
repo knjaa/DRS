@@ -202,9 +202,6 @@ function Editor({ item, submit, cancel, busy, locked, error }) {
               {field('water_type')}
             </div>
             <div className="editor-photo">
-              {current && !file && (
-                <img src={current} alt={t('currentLocation')} referrerPolicy="no-referrer" />
-              )}
               <ImagePicker
                 required={!item}
                 validationError={errors.image}
@@ -213,7 +210,11 @@ function Editor({ item, submit, cancel, busy, locked, error }) {
                   setFile(selected)
                   setErrors((prev) => ({ ...prev, image: null }))
                 }}
-              />
+              >
+                {current && (
+                  <img src={current} alt={t('currentLocation')} referrerPolicy="no-referrer" />
+                )}
+              </ImagePicker>
             </div>
           </div>
         </EditorSection>
