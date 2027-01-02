@@ -16,6 +16,7 @@ export function LocationRating({ item, onAverage }) {
   const { t } = useLanguage()
 
   const { isSessionCurrent, refreshUser } = useAuth()
+  const [preview, setPreview] = useState(null)
   const [selected, setSelected] = useState(null)
   const [confirmed, setConfirmed] = useState(null)
   const [stale, setStale] = useState(false)
@@ -77,20 +78,44 @@ export function LocationRating({ item, onAverage }) {
     >
       <fieldset disabled={disabled}>
         <legend>{t('rate')}</legend>
-        <div className="rating-options">
+        <div
+          className="rating-options"
+          onMouseLeave={() => setPreview(null)}
+          onKeyDown={() => setPreview(null)}
+        >
           {[1, 2, 3, 4, 5].map((value) => (
-            <label key={value}>
+            <label
+              key={value}
+              onMouseEnter={() => {
+                if (!disabled) setPreview(value)
+              }}
+            >
               <input
                 type="radio"
+                aria-label={String(value)}
                 name="rating"
                 value={value}
                 checked={selected === value}
                 onChange={() => {
+                  setPreview(null)
                   setSelected(value)
                   setError('')
                 }}
               />
-              <span>{value}</span>
+              <span>
+                <svg
+                  aria-hidden="true"
+                  width="36"
+                  height="36"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeLinejoin="round"
+                  strokeWidth="1.5"
+                  fill={value <= (preview ?? selected) ? 'currentColor' : 'none'}
+                >
+                  <path d="m12 1.5 3.3 6.8 7.5 1-5.4 5.3 1.3 7.4-6.7-3.5L5.3 22l1.3-7.4-5.4-5.3 7.5-1Z" />
+                </svg>
+              </span>
             </label>
           ))}
         </div>

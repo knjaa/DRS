@@ -68,7 +68,24 @@ function fill(title = row.title, text = row.text) {
   fireEvent.change(screen.getByLabelText('Title'), { target: { value: title } })
   fireEvent.change(screen.getByLabelText('Comment'), { target: { value: text } })
 }
-const button = () => screen.findByRole('button', { name: 'Post comment' })
+async function button() {
+  if (!screen.queryByRole('button', { name: 'Post comment' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a comment' }))
+  return screen.findByRole('button', { name: 'Post comment' })
+}
+it('opens the form on demand and discards a cancelled draft without posting', async () => {
+  const { user, engine } = setup()
+  const add = await screen.findByRole('button', { name: 'Add a comment' })
+  expect(screen.queryByLabelText('Title')).toBeNull()
+  await user.click(add)
+  expect(screen.getByLabelText('Title')).toHaveFocus()
+  fill()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByLabelText('Title')).toBeNull()
+  await user.click(add)
+  expect(screen.getByLabelText('Title')).toHaveValue('')
+  expect(engine.calls(post)).toHaveLength(0)
+})
 async function upload(user) {
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:catch')
   const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})

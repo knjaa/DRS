@@ -233,8 +233,7 @@ export function locationChanges(form, previous, file) {
     } else if (key === 'latitude' || key === 'longitude') {
       const bound = key === 'latitude' ? 90 : 180
       value = Number(raw)
-      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) || !range(value, -bound, bound))
-        errors[key] = { key: 'coordinate', bound }
+      if (!validCoordinate(raw, bound)) errors[key] = { key: 'coordinate', bound }
     } else if (key === 'recommended_anglers') {
       value = Number(raw)
       if (!/^\d+$/.test(raw) || !positive(value)) errors[key] = 'positiveInteger'
@@ -248,7 +247,11 @@ export function locationChanges(form, previous, file) {
   return { changes, errors }
 }
 
-function decimal(value) {
+export function validCoordinate(raw, bound) {
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw.trim()) && range(Number(raw), -bound, bound)
+}
+
+export function decimal(value) {
   // Small coordinates can stringify in exponent notation. Expand them for multipart.
   const [base, power] = String(Math.abs(value)).split('e-')
   return power

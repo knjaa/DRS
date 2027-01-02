@@ -58,7 +58,7 @@ function CardFavorite({ item, onCount, loadPage }) {
   )
 }
 
-export function LocationCard({ item, loadPage, search = '' }) {
+export function LocationCard({ item, loadPage, search = '', imageAlt = '' }) {
   const { user } = useAuth()
   const { t, number, count } = useLanguage()
   const [total, setTotal] = useState(item.favorite_count)
@@ -75,7 +75,7 @@ export function LocationCard({ item, loadPage, search = '' }) {
         <div className="card-landscape">
           {src && !broken ? (
             <img
-              alt=""
+              alt={imageAlt}
               loading="lazy"
               referrerPolicy="no-referrer"
               src={src}
