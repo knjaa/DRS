@@ -196,6 +196,10 @@ it('re-reads favorites when navigating to details and back after a removal', asy
   await screen.findByText('Removed from favorites.')
   await user.click(screen.getByText('Back to favorites'))
   expect(await screen.findByText(/no favorite locations/)).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Browse locations' })).toHaveAttribute(
+    'href',
+    '#/locations',
+  )
   expect(engine.calls(query())).toHaveLength(2)
 })
 it('paginates and waits for confirmation before returning to the last remaining page', async () => {
@@ -208,13 +212,15 @@ it('paginates and waits for confirmation before returning to the last remaining 
   const button = await screen.findByRole('button', { name: 'Remove River bank from favorites' })
   const wait = deferred()
   engine.routes[remove] = wait.promise
+  expect(button.querySelector('svg')).toHaveAttribute('fill', 'currentColor')
+  expect(screen.getByText('21 locations')).toBeVisible()
   act(() => {
     button.click()
     button.click()
   })
   expect(screen.getByText(item.name)).toBeVisible()
   expect(engine.calls(remove)).toHaveLength(1)
-  expect(screen.getByText('Previous')).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
   engine.routes[query(2)] = page([], 20, 2)
   engine.routes[query()] = page(rows(20))
   wait.resolve({ status: 204 })

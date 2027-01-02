@@ -1,3 +1,4 @@
+import L from 'leaflet'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { it, expect, vi, afterEach } from 'vitest'
@@ -164,6 +165,8 @@ it('requires fields and validates coordinates, lengths, species, integer and ima
 })
 it('sends only changed fields, preserves commas and confirms the server result', async () => {
   const { user, engine } = await editor()
+  await user.click(screen.getByRole('button', { name: 'Remove carp' }))
+  await user.click(screen.getByRole('button', { name: 'Remove pike' }))
   fill('Target fish', 'carp, common\npike')
   fill('Latitude', '0.0000001')
   engine.routes[edit] = { body: { ...item, latitude: 1e-7, target_fish: ['carp, common', 'pike'] } }
@@ -175,6 +178,23 @@ it('sends only changed fields, preserves commas and confirms the server result',
     ['target_fish', 'pike'],
   ])
 })
+it('keeps committed badges and an unfinished entry in a rejected draft', async () => {
+  const { user, engine } = await editor()
+  engine.routes[edit] = { status: 422 }
+  const fish = screen.getByLabelText('Target fish')
+  await user.type(fish, 'trout{Enter}bass')
+  expect(engine.calls(edit)).toHaveLength(0)
+  await user.click(screen.getByText('Save changes'))
+  await screen.findByRole('alert')
+  expect(engine.calls(edit)[0].body.getAll('target_fish')).toEqual([
+    'carp',
+    'pike',
+    'trout',
+    'bass',
+  ])
+  expect(screen.getByRole('button', { name: 'Remove trout' })).toBeEnabled()
+  expect(fish).toHaveValue('bass')
+})
 it('rejects empty patches and permits cancellation', async () => {
   const { user, engine } = await editor()
   await user.click(screen.getByText('Save changes'))
@@ -185,7 +205,8 @@ it('rejects empty patches and permits cancellation', async () => {
 })
 it('clears the last tags explicitly and checks the saved list', async () => {
   const { user, engine } = await editor()
-  fill('Tags', '')
+  await user.click(screen.getByRole('button', { name: 'Remove free' }))
+  await user.click(screen.getByRole('button', { name: 'Remove night' }))
   engine.routes[edit] = { body: { ...item, tags: [] } }
   await user.click(screen.getByText('Save changes'))
   expect(await screen.findByText('Location updated.')).toBeVisible()
@@ -326,4 +347,41 @@ it('ignores a late response after switching sessions', async () => {
   await act(async () => wait.resolve({ body: { ...item, name: 'New' } }))
   expect(screen.queryByText('Location updated.')).toBeNull()
   expect(screen.queryByText('Edit location')).toBeNull()
+})
+
+it('keeps creation blank until a map choice and preserves partial manual input', async () => {
+  const init = vi.spyOn(L, 'map')
+  setup('new')
+  const lat = await screen.findByLabelText('Latitude')
+  const lon = screen.getByLabelText('Longitude')
+  await screen.findByText(/OpenStreetMap contributors/)
+  const map = init.mock.results.at(-1).value
+  expect(lat.value).toBe('')
+  expect(lon.value).toBe('')
+  act(() => map.fire('click', { latlng: L.latLng(44.123456789, 20) }))
+  expect(lat.value).toBe('44.123456789')
+  expect(lon.value).toBe('20')
+  fill('Latitude', '-')
+  expect(lat.value).toBe('-')
+  expect(document.querySelector('.coordinate-pin')).toBeNull()
+  fill('Latitude', '91')
+  expect(document.querySelector('.coordinate-pin')).toBeNull()
+  fill('Latitude', '-0.5')
+  expect(document.querySelector('.coordinate-pin')).toBeTruthy()
+})
+it('initializes the edit marker, synchronizes drag and manual changes and removes the map', async () => {
+  const marker = vi.spyOn(L, 'marker')
+  const remove = vi.spyOn(L.Map.prototype, 'remove')
+  const { user } = await editor()
+  await screen.findByText(/OpenStreetMap contributors/)
+  const pin = marker.mock.results.at(-1).value
+  expect(pin.getLatLng()).toMatchObject({ lat: 0, lng: -180 })
+  fill('Longitude', '19.123456789')
+  expect(pin.getLatLng().lng).toBe(19.123456789)
+  act(() => pin.setLatLng([42, 21]).fire('dragend'))
+  expect(screen.getByLabelText('Latitude').value).toBe('42')
+  expect(screen.getByLabelText('Longitude').value).toBe('21')
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(remove).toHaveBeenCalled()
+  expect(pin.listens('dragend')).toBe(false)
 })

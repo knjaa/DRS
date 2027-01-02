@@ -144,18 +144,18 @@ it('allows guests to browse, inspect a location and return', async () => {
   await user.click(link)
   await screen.findByRole('heading', { name: item.name })
   for (const value of [
-    '#3',
-    'User #4',
     'river',
     'beginner',
-    'carp, pike',
+    'carp',
+    'pike',
     'summer',
     'dawn',
     '3 hours',
     '2',
     'Rod and corn',
     'Cast near reeds',
-    'free, night',
+    'free',
+    'night',
     '45.25',
     '19.85',
     '4 / 5',
@@ -163,10 +163,32 @@ it('allows guests to browse, inspect a location and return', async () => {
     'No updates',
   ])
     expect(screen.getByText(value)).toBeVisible()
+  expect(document.querySelectorAll('.quick-facts svg')).toHaveLength(6)
+  expect(Array.from(document.querySelectorAll('.guide-badges li'), (n) => n.textContent)).toEqual([
+    ...item.target_fish,
+    ...item.tags,
+  ])
   await user.click(screen.getByText('Back to locations'))
   expect(await screen.findByRole('link', { name: item.name })).toBeVisible()
 })
 
+it('uses signed API coordinates for the map and keeps independent links and coordinates', async () => {
+  setup({ [detail]: { body: { ...item, latitude: -45.25, longitude: -19.85 } } }, '/locations/3')
+  const frame = await screen.findByTitle('Interactive location map')
+  const url = new URL(frame.src)
+  expect(url.origin + url.pathname).toBe('https://www.openstreetmap.org/export/embed.html')
+  expect(url.searchParams.get('marker')).toBe('-45.25,-19.85')
+  const [w, s, e, n] = url.searchParams.get('bbox').split(',').map(Number)
+  expect((w + e) / 2).toBeCloseTo(-19.85)
+  expect((s + n) / 2).toBeCloseTo(-45.25)
+  expect(screen.queryByText('Location ID')).toBeNull()
+  expect(screen.queryByText('User #4')).toBeNull()
+  expect(screen.getByText('45.25').parentElement).toHaveTextContent('45.25° S')
+  expect(screen.getByRole('link', { name: 'Open in OpenStreetMap' })).toHaveAttribute(
+    'href',
+    'https://www.openstreetmap.org/?mlat=-45.25&mlon=-19.85#map=14/-45.25/-19.85',
+  )
+})
 it('omits authorization on public requests even with an active session', async () => {
   storeToken('session', 3600)
   const { engine, user } = setup({
@@ -175,7 +197,7 @@ it('omits authorization on public requests even with an active session', async (
     [detail]: { body: item },
   })
   await user.click(await screen.findByText(item.name))
-  await screen.findByText('User #4')
+  await screen.findByTitle('Interactive location map')
   for (const key of [list, detail])
     expect(engine.calls(key)[0].headers.Authorization).toBeUndefined()
 })
@@ -214,6 +236,43 @@ it('combines filters, preserves them across pages and detail links, and resets',
   await user.click(screen.getByText('Reset'))
   expect(await screen.findByText(item.name)).toBeVisible()
   expect(screen.getByLabelText('Location name')).toHaveValue('')
+})
+it('opens filters and moves directly to a numbered page without dropping the query', async () => {
+  const first = 'GET /locations?page=1&page_size=1&q=bend&sort=newest'
+  const { user, engine } = setup(
+    { [first]: page([item], 3, 1, 1), [first.replace('page=1', 'page=3')]: page([item], 3, 3, 1) },
+    '/locations?q=bend&page_size=1',
+  )
+  const filters = screen.getByRole('button', { name: 'Filters' })
+  await user.click(filters)
+  expect(filters).toHaveAttribute('aria-expanded', 'true')
+  await user.click(await screen.findByRole('button', { name: 'Page 3' }))
+  expect(await screen.findByText('Page 3 of 3')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  expect(screen.getByRole('searchbox')).toHaveValue('bend')
+  expect(engine.calls(first)).toHaveLength(1)
+})
+it('shares favorite lookup across listing cards and isolates card links from actions', async () => {
+  storeToken('jwt', 3600)
+  const lookup = 'GET /users/me/favorites?page=1&page_size=100'
+  const { engine } = setup({
+    [list]: page([item, { ...item, id: 4, name: 'Lake' }]),
+    'GET /users/me': { body: USER },
+    [lookup]: page([], 0, 1, 100),
+  })
+  const heart = await screen.findByRole('button', { name: /Add to favorites.*Lake/ })
+  expect(heart.closest('a')).toBeNull()
+  expect(engine.calls(lookup)).toHaveLength(1)
+  expect(screen.queryByRole('link', { name: 'Add location' })).toBeNull()
+})
+it('resets an unsent filter while preserving the selected sort', async () => {
+  const { user } = setup({ [list.replace('newest', 'popular')]: page() }, '/locations?sort=popular')
+  await screen.findByText(item.name)
+  expect(screen.queryByText('Reset')).toBeNull()
+  await user.type(screen.getByRole('searchbox'), 'river')
+  await user.click(screen.getByText('Reset'))
+  expect(screen.getByRole('searchbox')).toHaveValue('')
+  expect(screen.getByLabelText('Sort by')).toHaveValue('popular')
 })
 it('drops unknown and invalid parameters before requesting the list', async () => {
   setup(
@@ -370,9 +429,23 @@ async function ratingSession(account = USER) {
   const session = setup({ [me]: { body: account }, [detail]: { body: item } }, '/locations/3')
   if (account) await screen.findByText(account.first_name)
   await screen.findByRole('heading', { name: item.name })
+  expect(session.engine.calls(detail)).toHaveLength(1)
   return session
 }
 
+it('previews stars and supports keyboard selection without submitting', async () => {
+  const { engine, user } = await ratingSession()
+  const filled = () => document.querySelectorAll('.rating-options svg[fill="currentColor"]').length
+  await user.hover(score(4))
+  expect(filled()).toBe(4)
+  await user.unhover(score(4))
+  expect(filled()).toBe(0)
+  score(1).focus()
+  await user.keyboard(' {ArrowRight}')
+  expect(score(2)).toBeChecked()
+  expect(filled()).toBe(2)
+  expect(engine.calls(put)).toHaveLength(0)
+})
 it.each([
   null,
   { ...USER, role: 'admin' },

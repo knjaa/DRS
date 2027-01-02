@@ -121,11 +121,33 @@ export function FavoriteControl({ id, onCount }) {
   return (
     <div className="favorite-control">
       {result && !error && (
-        <Button variant="quiet" disabled={saving} onClick={() => change(id)}>
-          {result.member ? t('removeFavorite') : t('addFavorite')}
+        <Button
+          variant="quiet"
+          aria-label={result.member ? t('removeFavorite') : t('addFavorite')}
+          title={result.member ? t('removeFavorite') : t('addFavorite')}
+          data-saved={result.member}
+          disabled={saving}
+          onClick={() => change(id)}
+        >
+          <svg
+            aria-hidden="true"
+            width="21"
+            height="21"
+            viewBox="0 0 24 24"
+            fill={result.member ? 'currentColor' : 'none'}
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="M12 21 3 12C-2 5 7 0 12 6c5-6 14-1 9 6Z" />
+          </svg>
+          {result.member ? t('savedSpot') : t('saveSpot')}
         </Button>
       )}
-      <span role="status" aria-live="polite">
+      <span
+        className={result && !error && !saving && !staleCount ? 'header-label' : undefined}
+        role="status"
+        aria-live="polite"
+      >
         {t(error) ||
           (saving
             ? t('savingFavorites')
@@ -167,13 +189,7 @@ export function FavoriteList({ page, changePage, children }) {
       {!error && (!result || page > last) && (
         <PageState kind="loading">{t('loadingFavorites')}</PageState>
       )}
-      {result &&
-        page <= last &&
-        (result.items.length ? (
-          children(result, change, saving || !!error)
-        ) : (
-          <PageState kind="empty">{t('noFavorites')}</PageState>
-        ))}
+      {result && page <= last && children(result, change, saving || !!error)}
     </>
   )
 }

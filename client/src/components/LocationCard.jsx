@@ -5,7 +5,7 @@ import { ROLES, useAuth } from '../auth/AuthContext.jsx'
 import { useLanguage } from '../preferences.jsx'
 import { useFavorites } from './Favorites.jsx'
 
-function Heart({ filled = false }) {
+export function Heart({ filled = false }) {
   return (
     <svg
       aria-hidden="true"
@@ -58,9 +58,17 @@ function CardFavorite({ item, onCount, loadPage }) {
   )
 }
 
-export function LocationCard({ item, loadPage, search = '' }) {
+export function LocationCard({
+  item,
+  loadPage,
+  search = '',
+  imageAlt = '',
+  favoritesPage,
+  remove,
+  busy,
+}) {
   const { user } = useAuth()
-  const { t, number, count } = useLanguage()
+  const { t, number, count, waterLabel } = useLanguage()
   const [total, setTotal] = useState(item.favorite_count)
   const [broken, setBroken] = useState(false)
   const src = imageSource(item.image_url)
@@ -68,6 +76,7 @@ export function LocationCard({ item, loadPage, search = '' }) {
   return (
     <article className="location-card">
       <Link
+        state={favoritesPage ? { favoritesPage } : null}
         to={'/locations/' + item.id + search}
         aria-label={item.name}
         aria-describedby={'facts-' + item.id}
@@ -75,7 +84,7 @@ export function LocationCard({ item, loadPage, search = '' }) {
         <div className="card-landscape">
           {src && !broken ? (
             <img
-              alt=""
+              alt={imageAlt}
               loading="lazy"
               referrerPolicy="no-referrer"
               src={src}
@@ -93,15 +102,31 @@ export function LocationCard({ item, loadPage, search = '' }) {
             </svg>
             {item.average_rating === null ? t('unrated') : number(item.average_rating)}
           </span>
-          <span>{item.water_type}</span>
+          <span>{waterLabel(item.water_type)}</span>
           <span>
             <Heart />
-            <b aria-hidden="true">{number(total)}</b>
-            <b className="header-label">{count('favorite', total)}</b>
+            <b aria-hidden="true">{number(remove ? item.favorite_count : total)}</b>
+            <b className="header-label">
+              {count('favorite', remove ? item.favorite_count : total)}
+            </b>
           </span>
         </div>
       </Link>
-      {canFavorite && <CardFavorite item={item} onCount={setTotal} loadPage={loadPage} />}
+      {canFavorite &&
+        (remove ? (
+          <button
+            type="button"
+            className="card-heart"
+            title={t('removeFavorite')}
+            disabled={busy}
+            aria-label={t('remove') + ' ' + item.name + ' ' + t('fromFavorites')}
+            onClick={() => remove(item.id)}
+          >
+            <Heart filled />
+          </button>
+        ) : (
+          <CardFavorite item={item} onCount={setTotal} loadPage={loadPage} />
+        ))}
     </article>
   )
 }

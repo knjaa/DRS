@@ -31,6 +31,7 @@ function Comment({ row }) {
             src={src}
             alt={t('catchBy') + row.user_id}
             loading="lazy"
+            referrerPolicy="no-referrer"
             onError={() => setBroken(true)}
           />
         ) : (
@@ -50,7 +51,7 @@ function failure(status, sending) {
   return 'commentUnconfirmed'
 }
 
-function CommentForm({ locationId, onPosted, onDraft }) {
+function CommentForm({ locationId, onPosted, onDraft, onCancel }) {
   const { t } = useLanguage()
 
   const { user, refreshUser, isSessionCurrent } = useAuth()
@@ -124,9 +125,14 @@ function CommentForm({ locationId, onPosted, onDraft }) {
           {t(errors.form)}
         </p>
       )}
-      <Button type="submit" disabled={busy || locked}>
-        {t('postComment')}
-      </Button>
+      <div className="actions">
+        <Button type="submit" disabled={busy || locked}>
+          {t('postComment')}
+        </Button>
+        <Button variant="quiet" disabled={busy || locked} onClick={onCancel}>
+          {t('cancel')}
+        </Button>
+      </div>
       {busy && <p role="status">{t('posting')}</p>}
     </form>
   )
@@ -183,6 +189,12 @@ export function LocationComments({ locationId }) {
   const { t } = useLanguage()
 
   const { user } = useAuth()
+  const [expanded, setExpanded] = useState(false)
+  const trigger = useRef(null)
+  const editor = useRef(null)
+  useEffect(() => {
+    if (expanded) editor.current?.querySelector('input[name="title"]')?.focus()
+  }, [expanded])
   const [posted, setPosted] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const [query, setQuery] = useState({ page: 1, revision: 0 })
@@ -194,19 +206,40 @@ export function LocationComments({ locationId }) {
   }, [])
   return (
     <section className="location-comments" aria-labelledby="comments-heading">
-      <h2 id="comments-heading">{t('comments')}</h2>
-      {canPost && (
-        <CommentForm
-          key={formKey}
-          locationId={locationId}
-          onDraft={() => setPosted(false)}
-          onPosted={() => {
-            setPosted(true)
-            setFormKey((key) => key + 1)
-            changePage(1)
-          }}
-        />
-      )}
+      <div className="comment-heading">
+        <h2 id="comments-heading">{t('comments')}</h2>
+        {canPost && (
+          <Button
+            buttonRef={trigger}
+            aria-expanded={expanded}
+            aria-controls="comment-editor"
+            hidden={expanded}
+            onClick={() => setExpanded(true)}
+          >
+            <span aria-hidden="true">+ </span>
+            {t('addComment')}
+          </Button>
+        )}
+      </div>
+      <div ref={editor} id="comment-editor">
+        {canPost && expanded && (
+          <CommentForm
+            onCancel={() => {
+              setExpanded(false)
+              setPosted(false)
+              requestAnimationFrame(() => trigger.current?.focus())
+            }}
+            key={formKey}
+            locationId={locationId}
+            onDraft={() => setPosted(false)}
+            onPosted={() => {
+              setPosted(true)
+              setFormKey((key) => key + 1)
+              changePage(1)
+            }}
+          />
+        )}
+      </div>
       <div ref={heading} tabIndex={-1} role="region" aria-label={t('locationComments')}>
         {posted && (
           <p role="status" className="message message-success">
